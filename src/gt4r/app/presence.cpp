@@ -11,6 +11,7 @@
 #include "net/join_link.h"
 #include "net/rendezvous.h"
 #include "net/session.h"
+#include "platform/android_activity.h"
 
 #include <SDL3/SDL.h>
 
@@ -108,6 +109,15 @@ void Presence::frame(App& app, const Screen* top) {
     // A join link opened while the game runs (the engine's net/join_link.h) opens as a Join from Discord below. Other
     // copies' links are answered every frame, so they never start a second copy.
     gt3r::net::join_links().poll();
+#if defined(SDL_PLATFORM_ANDROID)
+    // Android opens a link in the game's activity (GT3Activity.takeJoinLink), at launch or while it runs.
+    if (++android_link_frames_ % 30 == 0) {
+        std::string link = gt3r::platform::with_activity_method("takeJoinLink", "()Ljava/lang/String;", [](JNIEnv* env, jobject act, jmethodID m) {
+            return gt3r::platform::take_java_string(env, static_cast<jstring>(env->CallObjectMethod(act, m)));
+        });
+        if (!link.empty()) gt3r::net::join_links().add(std::move(link));
+    }
+#endif
     if (top && top->update_prompts() && app.disc() && gt3r::net::join_links().waiting()) {
         std::string server, code;
         if (gt3r::net::parse_join_link(gt3r::net::join_links().take().value_or(""), server, code)) {
