@@ -11,6 +11,7 @@
 
 #include "app/button_prompts.h"
 #include "app/online_lobby.h"
+#include "net/join_link.h"
 #include "base/file.h"
 #include "base/log.h"
 #include "base/log_file.h"
@@ -328,6 +329,8 @@ bool App::init(int argc, char** argv) {
         const bool has_value = i + 1 < argc;
         if (a == "--host") online = {gt3r::LaunchSession::Kind::Host, {}, {}};
         else if (a == "--join" && has_value) online = {gt3r::LaunchSession::Kind::Join, argv[++i], {}};
+        else if (std::string server, code; gt3r::net::parse_join_link(a, server, code)) // gt4r://join/<CODE>
+            online = {gt3r::LaunchSession::Kind::Join, code, server};
         else if (a == "--browse" && has_value) browse_ = argv[++i];
         else if (a == "--shot" && has_value) shot_path_ = argv[++i];
         else if (a == "--screen" && has_value) start_ = argv[++i];
@@ -935,7 +938,10 @@ SDL_AppResult App::event(const SDL_Event& e) {
     if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED) input_->window_focus_gained();
     if (audio_ && (e.type == SDL_EVENT_AUDIO_DEVICE_ADDED || e.type == SDL_EVENT_AUDIO_DEVICE_REMOVED)) audio_->device_event(e);
     mouse_event(e);
-    if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && (screens_.empty() || !screens_.back()->takes_dropped_file(e.drop.data))) {
+    // macOS hands a join link (gt4r://join/<CODE>; the engine's net/join_link.h) to the game as a dropped file.
+    if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && gt3r::net::is_join_link(e.drop.data))
+        gt3r::net::join_links().add(e.drop.data);
+    else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && (screens_.empty() || !screens_.back()->takes_dropped_file(e.drop.data))) {
         const std::string path = e.drop.data;
         const bool zip = path.size() > 4 && gt3r::to_lower(path.substr(path.size() - 4)) == ".zip";
         if (!zip) request_disc(path);
