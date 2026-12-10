@@ -1200,6 +1200,9 @@ void CarVisual::add_items(std::vector<render::DrawItem>& items, const CarState& 
     if (const render::GpuModel* m = body_[s.brake_lamps ? 1 : 0].get()) {
         render::DrawItem it{m, body, lod};
         it.far_whole = true;
+        // Every pass in model order, as the car's program draws (a part drawn after a decal covers it), and the opaque ones'
+        // depth first (the cars are drawn far to near: what the nearer ones hide is not shaded).
+        it.model_order = it.depth_prepass = true;
         items.push_back(it);
         // (The shapes the body's script moves: a pace car's light bar; the 1886 Benz's flywheel and belts.)
         if (moving_) {
@@ -1208,6 +1211,7 @@ void CarVisual::add_items(std::vector<render::DrawItem>& items, const CarState& 
             if (band && band->valid()) {
                 render::DrawItem it{band, body, lod};
                 it.far_whole = true;
+                it.model_order = it.depth_prepass = true;
                 items.push_back(it);
             }
             const std::vector<Mat4>& turns = motion ? motion->turns : moving_->still_turns;
@@ -1215,6 +1219,7 @@ void CarVisual::add_items(std::vector<render::DrawItem>& items, const CarState& 
                 if (const render::GpuModel* part = moving_->parts[k].gpu[b].get(); part && part->valid()) {
                     render::DrawItem it{part, body * turns[k], lod};
                     it.far_whole = true;
+                    it.model_order = it.depth_prepass = true;
                     items.push_back(it);
                 }
         }

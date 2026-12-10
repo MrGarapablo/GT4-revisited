@@ -385,6 +385,18 @@ else 2. The cars' pass (`RacePS2Base::vf112` 0x340950) gives every car it draws 
 (`CameraManager::vf44` 0x373DC0), which so keeps each level twice as far; the level is -1 in the race view and in a split
 screen's halves and **2 in the mirror** (vf120 0x341E50). The cars mirrored in a wet road have 2 (vf113 0x341710).
 ❓ The photo mode's level.
+
+**Draw order.** The cars' pass lists the cars it draws, each with its position's dot product with the view's direction
+(the camera's vf9 0x44F2F0: its −z axis, the way it looks), sorts the list largest first (0x3407D8) and draws the cars
+in that order: far to near along the view. The mirror's pass (vf120) runs the same pass with the mirror's camera. Each
+car's program runs its draws in model order, opaque and blended passes interleaved: a part drawn after a decal that
+wrote no depth covers it where the part lies in front of the body (the Ford GT's plate in its recess, drawn after the
+stripe running down the tail), and the glass leaves its depth before the cabin behind it. Here each body is drawn so
+(`render::DrawItem::model_order`), the cars far to near by the same key (`race_world.cpp`, `far_to_near`). Ours: each
+car's opaque passes first write their depth alone, the nearest car first, before the course
+(`render::DrawItem::depth_prepass`, `DrawOptions::prepass_first`): drawn far to near, the cars would otherwise shade the
+hidden parts of the cars behind them and of the course (a long lens on six cars together: 49-50 fps on an Adreno 650,
+56-57 with it, as fast as the cars in their list's order with the blended passes after every opaque one).
 The race bodies' switch is the first 0x07 at the program's top level (outside every push). On 785
 of the US disc's 807 `car/lod` bodies it comes right after a 0x22 at the program's start and the
 far level calls callback 46 (below); on 16 it follows the four wheels' constructs, each of which
