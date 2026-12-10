@@ -113,6 +113,28 @@ TEST(sound_race_options_from_record) {
     CHECK(audio::race_sound_options(o).mode == audio::OutputMode::Mono);
 }
 
+// Camera velocity from consecutive eye positions (fn_00398B70 0x398D18): stationary TV cameras
+// yield zero velocity (full Doppler for passing cars), moving cameras track their real speed,
+// and cuts yield zero without a single-step pitch spike.
+TEST(sound_race_camera_velocity) {
+    audio::CameraVelocity v;
+    race::Vec3 u = v.step({10, 2, 0});
+    CHECK(u.x == 0 && u.y == 0 && u.z == 0);
+    // Stationary trackside camera (replay / B-Spec TV view): zero velocity -> full Doppler.
+    u = v.step({10, 2, 0});
+    CHECK(u.x == 0 && u.y == 0 && u.z == 0);
+    // Moving dolly/chase camera at 30 m/s along +z (0.5 m per 1/60 s step).
+    u = v.step({10, 2, 0.5f});
+    CHECK(near(u.x, 0, 1e-4) && near(u.y, 0, 1e-4) && near(u.z, 30.0, 1e-3));
+    // Camera cut (either > 10 m jump in one step or flagged): zero velocity, no spike.
+    u = v.step({100, 5, 200});
+    CHECK(u.x == 0 && u.y == 0 && u.z == 0);
+    u = v.step({100, 5, 200.25f}, true);
+    CHECK(u.x == 0 && u.y == 0 && u.z == 0);
+    u = v.step({100, 5, 200.5f});
+    CHECK(near(u.z, 15.0, 1e-3));
+}
+
 // The seam's contacts as the program records them (0x350328), and a landing.
 TEST(sound_race_contacts_from_seam) {
     CHECK(near(audio::contact_strength(0, 25000), 0.5, 1e-6) && audio::contact_strength(0, 5000) == 0); // a wall: |j| / 50,000; under 0.2 none

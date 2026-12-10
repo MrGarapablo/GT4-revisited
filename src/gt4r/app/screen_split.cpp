@@ -322,6 +322,7 @@ public:
         world_->clear_effects();
         for (size_t i = 0; i < kPlayers; ++i) {
             half_[i].camera.reset(history_[0][i]);
+            half_[i].heard_vel.reset();
             half_[i].replay_camera.reset(), half_[i].tv_valid = false;
             begin_start_camera(i, true);
         }
@@ -481,6 +482,7 @@ private:
         race::ReplayCamera replay_camera;
         race::ViewPose tv, tv_prev;
         bool tv_valid = false, tv_prev_valid = false, cut = false;
+        audio::CameraVelocity heard_vel;
         int gear_shown = 1;
         float gear_flash = 0, lateral_g = 0, distance = 0;
         course::Vec3 last_v;
@@ -582,9 +584,11 @@ private:
             audio::SoundListener l;
             l.position = {pose.eye.x, pose.eye.y, pose.eye.z};
             l.right = {m[0], m[4], m[8]}, l.up = {m[1], m[5], m[9]}, l.forward = {-m[2], -m[6], -m[10]};
-            l.velocity = cars[i].velocity;
             const bool own = !half_[i].start_camera.active() && !replaying_;
             const bool chase = half_[i].mount == race::DriveCamera::kChase || (custom(i) && custom(i)->mount == gt3r::race::CustomCamera::Mount::Follow);
+            const bool cut = !half_[i].heard_vel.valid || half_[i].cut;
+            const race::Vec3 cam_vel = half_[i].heard_vel.step(l.position, half_[i].cut);
+            l.velocity = own && cut ? cars[i].velocity : cam_vel;
             l.kind = pose.heard_in_car ? audio::SoundListener::Kind::InCar : own && chase ? audio::SoundListener::Kind::Chase : audio::SoundListener::Kind::Other;
             at.push_back(l);
         }

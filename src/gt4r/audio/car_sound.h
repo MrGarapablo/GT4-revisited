@@ -153,6 +153,27 @@ struct SoundListener {
 // The driving camera of a car: at the car, along its axes.
 SoundListener listener_at(const race::CarState& car, SoundListener::Kind kind);
 
+// The camera's velocity (m/s) from consecutive 60 Hz eye positions (fn_00398B70 0x398D18..0x398DC4):
+// stationary TV/trackside cameras yield zero velocity (full Doppler), moving/following cameras yield
+// their actual velocity, and camera cuts yield zero rather than a single-step spike.
+struct CameraVelocity {
+    race::Vec3 last_eye{};
+    bool valid = false;
+
+    void reset() { valid = false; }
+    race::Vec3 step(const race::Vec3& eye, bool cut = false) {
+        if (!valid || cut) {
+            last_eye = eye;
+            valid = true;
+            return {};
+        }
+        const race::Vec3 d{eye.x - last_eye.x, eye.y - last_eye.y, eye.z - last_eye.z};
+        last_eye = eye;
+        if (d.x * d.x + d.y * d.y + d.z * d.z > 100.0f) return {}; // > 10 m in 1/60 s: camera cut
+        return {d.x * 60.0f, d.y * 60.0f, d.z * 60.0f};
+    }
+};
+
 // What every car of a race shares.
 struct RaceMix {
     RaceSoundTables tables = RaceSoundTables::flat();
