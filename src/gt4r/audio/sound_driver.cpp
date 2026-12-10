@@ -73,7 +73,7 @@ s32 SoundDriver::next_serial() {
     return s == 0x7FFFFFFF ? 0 : s;
 }
 
-bool SoundDriver::has_free() const { return !free_.empty() && mixer_.active_voices() < gt3r::VoiceMixer::kVoices; }
+bool SoundDriver::has_free() const { return !free_.empty() && mixer_.active_voices() < mixer_.voice_limit(); }
 
 // A free record (0x55C758: the head of the free list), else one by the claim's rule, its voice cut
 // (0x55D028); the record takes a new serial either way.
@@ -107,6 +107,21 @@ int SoundDriver::claim(const Claim& c) {
     if (pick < 0) return -1;
     Slot& s = slots_[size_t(pick)];
     if (s.busy) mixer_.stop(s.id);
+    // Over the mixer's voice limit (the player lowered it while more sounded): cut records, lowest
+    // priority and oldest first, until the key-on finds a free voice, so the mixer never steals a
+    // voice behind a record's back.
+    while (mixer_.keyed_voices() >= mixer_.voice_limit()) {
+        int cut = -1;
+        s32 best = 0x7FFFFFFF, age = 0;
+        for (int i = 0; i < int(slots_.size()); ++i) {
+            const Slot& o = slots_[size_t(i)];
+            if (i == pick || !o.busy) continue;
+            if (o.priority < best || (o.priority == best && o.age >= age)) cut = i, best = o.priority, age = o.age;
+        }
+        if (cut < 0) break;
+        mixer_.stop(slots_[size_t(cut)].id);
+        release_slot(cut);
+    }
     s = Slot{};
     s.busy = true;
     s.serial = next_serial();
