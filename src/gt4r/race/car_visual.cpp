@@ -1246,11 +1246,8 @@ void CarVisual::add_items(std::vector<render::DrawItem>& items, const CarState& 
                     items.push_back(it);
                 }
             }
-        } else if (brakes_[size_t(w)]) items.push_back({brakes_[size_t(w)].get(), wheel_frame(s, spec_, w), lod});
-        if (const float glow = brake_glow(s.wheels[w].brake_heat); !gt3_file_ && glow > 0 && glows_[size_t(w)]) {
-            render::DrawItem it{glows_[size_t(w)].get(), wheel_frame(s, spec_, w), lod};
-            it.alpha = glow;
-            items.push_back(it);
+        } else {
+            add_brake_items(items, brakes_[size_t(w)].get(), glows_[size_t(w)].get(), brake_glow(s.wheels[w].brake_heat), wheel_frame(s, spec_, w), lod);
         }
         if (!wheels || !wheel_drawn_[size_t(w)]) continue;
         const bool turning = wheel_turning(s.wheels[w], step);

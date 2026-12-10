@@ -65,6 +65,27 @@ void gt3_hub_to_wheel(gt3r::scene::Model& m, bool right, float width, float rim_
 // The bonnet camera's seats on a body (engine race/hood_camera.h), from its nearest level.
 gt3r::race::HoodCameraProfile hood_camera_profile(const gt3r::scene::Model& body, float wheelbase);
 
+// A wheel's brake parts and rotor glow in draw order: the car's program draws the opaque rotor
+// and caliper back, then the additive rotor glow (no depth write), then the caliper's blended
+// face (also no depth write) over the glow. Emitting the glow first and joining the brake parts
+// into one in-order run puts the opaque parts' depth first, then the glow, then the caliper.
+inline void add_brake_items(std::vector<render::DrawItem>& items, const render::GpuModel* brake, const render::GpuModel* glow,
+                            float glow_alpha, const render::Mat4& frame, int lod) {
+    const bool have_glow = glow_alpha > 0 && glow != nullptr;
+    if (have_glow) {
+        render::DrawItem it{glow, frame, lod};
+        it.alpha = glow_alpha;
+        it.in_order = true;
+        items.push_back(it);
+    }
+    if (brake) {
+        render::DrawItem it{brake, frame, lod};
+        it.in_order = true;
+        it.in_order_join = have_glow;
+        items.push_back(it);
+    }
+}
+
 class CarVisual {
 public:
     struct Options {
