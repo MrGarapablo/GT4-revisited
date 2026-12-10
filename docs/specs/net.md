@@ -556,6 +556,8 @@ user (Windows: the user's registry classes, running the game with the link as it
 made the handler with `xdg-mime`; macOS: the bundle's `Info.plist`) whether or not the status is on, and listens on
 127.0.0.1:47628. A copy started with a link offers it there first and ends when the running copy takes it, so a link
 never starts a second copy; macOS gives the running copy the link itself (an `SDL_EVENT_DROP_FILE` the app passes on).
+Android opens the link in the game's activity (an intent filter on `GT4Activity`), which keeps it for `Presence::frame`
+to fetch.
 The running copy opens it as a Join from Discord: from the home screen or the game's title, or in the lobby, asking
 first when it is in another session or when the link's server is not the player's own (`LaunchSession::link`; the
 engine's lobby names the server). Discord's link buttons open only `https://` addresses, so a bot links to a web page
