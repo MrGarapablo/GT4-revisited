@@ -1546,6 +1546,21 @@ race::posture::Quat turn_of(const race::CarState& c) {
     return {F(x), F(y), F(z), F(w)};
 }
 
+// The first n cars in the order the cars' pass draws them (RacePS2Base::vf112 0x340950, the race
+// view's and, through vf120, the mirror's): far to near, by each car's position along the view's
+// direction (the camera's vf9: its -z axis), the largest first. Each car's passes are drawn in
+// model order (DrawItem::model_order), its glass leaving its depth, so the cars behind come first.
+std::vector<size_t> far_to_near(std::span<const race::CarState> cars, size_t n, const RVec& forward) {
+    std::vector<size_t> order(n);
+    std::vector<float> d(n);
+    for (size_t i = 0; i < n; ++i) {
+        order[i] = i;
+        d[i] = render::dot(RVec{cars[i].position.x, cars[i].position.y, cars[i].position.z}, forward);
+    }
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return d[a] > d[b]; });
+    return order;
+}
+
 } // namespace
 
 // Smoke and dust from the wheels for a step: each wheel's puff as strong as the simulation's smoke and dust measure
@@ -2019,7 +2034,7 @@ RaceWorld::Scene RaceWorld::collect(std::span<const race::CarState> cars, const 
     } else {
         m.detail.stop();
     }
-    for (size_t i = 0; i < n; ++i) {
+    for (const size_t i : far_to_near(cars, n, -RVec{pose.view.at(2, 0), pose.view.at(2, 1), pose.view.at(2, 2)})) {
         if (int(i) == hidden) continue;
         const size_t first = m.items.size();
         const race::CarVisual::LodView& lod_view_of = m.detail.nearest(i) ? near_view : view_of(i);
@@ -2168,6 +2183,7 @@ void RaceWorld::draw_view(Ui& ui, render::View3D& view3d, const SDL_FRect& rect,
         }
     }
     render::DrawOptions o = scene.options;
+    o.prepass_first = true; // (the cars' depth before the course: what they hide of it is not shaded)
     // After the scene: the sun's glare by how much of it the scenery leaves in sight, and the
     // lamps' glows.
     m.overlay.clear();
@@ -2417,7 +2433,7 @@ void RaceWorld::render_mirror(Ui& ui, const SDL_FRect& rect, std::span<const rac
     course_->add_items(m.mirror_items, pose.eye, half >= 0 ? race::CourseScene::View::HalfMirror : race::CourseScene::View::Mirror);
     race::scenery_multiply(m.mirror_items, 0, m.mirror_items.size(), course_->scenery_fix()); // (its own second multiply, step 9)
     const size_t n = std::min(cars.size(), car_visuals_.size());
-    for (size_t i = 0; i < n; ++i) {
+    for (const size_t i : far_to_near(cars, n, lod_view.forward)) { // (the mirror looks back)
         if (int(i) == hidden) continue;
         const race::CarLight* light = i < m.lights.size() ? &m.lights[i] : nullptr;
         const race::CarVisual::ShadowView shadow_view{pose.eye, race::kScreenNear}; // (the mirror's projection: the screen's near plane)
@@ -2442,6 +2458,7 @@ void RaceWorld::render_mirror(Ui& ui, const SDL_FRect& rect, std::span<const rac
     }
     render::DrawOptions o = draw_options(*course_, kDepth, !app_.db()->prologue());
     o.mirrored = true;
+    o.prepass_first = true;
     o.far_clip = kDepth; // (the program's far plane: the screen's depth, as the race view's)
     o.post_grade = grade_;
     const gt3r::race::SunParams& env = course_->env();
