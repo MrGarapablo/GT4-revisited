@@ -266,7 +266,8 @@ bool App::init(int argc, char** argv) {
     }
     if (!run_.windowless) set_window_icon(window_);
     gt3r::render::GpuOptions gpu;
-    gpu.msaa = video_.msaa, gpu.anisotropy = video_.anisotropy, gpu.vsync = video_.vsync && !run_.windowless;
+    gpu.msaa = video_.msaa, gpu.anisotropy = video_.anisotropy, gpu.texture_compression = video_.texture_compression;
+    gpu.vsync = video_.vsync && !run_.windowless;
     gpu.gles = video_.gpu == settings::Gpu::Gles || video_.gpu == settings::Gpu::GlesDriver;
     // The Vulkan pipelines built in one run, kept for the next (the Android build's SDL, android/fetch-sdl.sh; other builds' SDL
     // ignores it).

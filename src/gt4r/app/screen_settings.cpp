@@ -294,6 +294,9 @@ private:
             if (aniso >= kAniso[i]) at = i;
         rows_.choice("Anisotropic filtering", {"None", "2x", "4x", "8x", "16x"}, at, [set](size_t i) { set([&](auto& n) { n.anisotropy = kAniso[i]; }); }).enabled =
             app.gpu() && app.gpu()->anisotropy_supported();
+        rows_.choice("Texture compression", {"Enable", "Disable"}, v.texture_compression ? 0 : 1,
+                     [set](size_t i) { set([&](auto& n) { n.texture_compression = i == 0; }); })
+            .enabled = app.gpu() && app.gpu()->texture_compression_supported();
         int pw = 0, ph = 0;
         SDL_GetWindowSizeInPixels(app.window(), &pw, &ph);
         const float automatic = gt3r::platform::auto_render_scale(pw, ph, gt3r::platform::is_mobile());
