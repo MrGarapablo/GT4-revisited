@@ -1067,6 +1067,7 @@ public:
         best_run_.begin_run();
         pace_lists_.reset(int(splits_.size()) + 1), pace_prev_.clear();
         lap_first_.clear(), laps_seen_.clear(), lap_through_.clear(), event_gap_ms_ = 0, event_gap_car_ = -1, event_to_best_ = false, split_to_best_ = false;
+        session_best_.reset();
         lead_gap_steps_ = gap_line_steps_ = -1;
         distance_ = 0, bspec_distance_ = 0, shown_steps_ = 0, hand_over_step_ = -1;
         replaying_ = page_replay_ = false, over_ = false;
@@ -1635,6 +1636,13 @@ public:
                     if (flow.setup().mission) gap_line_steps_ = 0, split_steps_ = -1;
                 }
             } else if (!gt3_road_) lead_gap(flow, i, through, it->second.second, it->second.first - r.line_ms);
+            // (free practice, DynamicsConductorFreePractice::vf21 0x3F5150: to the session's overall best lap, any car's, before
+            // 0x3C0CC8 updates it)
+            if (i == display_car() && free_practice(setup_)) {
+                event_gap_ms_ = 0, event_gap_car_ = -1, event_to_best_ = false;
+                if (const std::optional<s64> gap = session_best_.lap_gap(r.last_lap_ms)) event_to_best_ = true, event_gap_ms_ = *gap;
+            }
+            session_best_.lap_finished(i, r.last_lap_ms);
         }
     }
 
@@ -1643,7 +1651,7 @@ public:
     // the first car's time less the second's, under 0: blue), as that car crosses. None in the sequences timed against the best lap.
     void lead_gap(const race::RaceFlow& flow, size_t car, int through, size_t first_car, s64 gap_ms) {
         if (through != 1 || first_car != display_car() || flow.place(car) != 2) return;
-        if (const std::string& q = setup_.sequence; q == "time_trial" || q == "freerun" || is_license(q)) return;
+        if (const std::string& q = setup_.sequence; free_practice(setup_) || q == "time_trial" || q == "freerun" || is_license(q)) return;
         lead_gap_ms_ = gap_ms, lead_gap_car_ = int(car), lead_gap_steps_ = 0;
     }
 
@@ -1675,6 +1683,7 @@ public:
                 auto [it, first] = split_first_.try_emplace({counter, int(k)}, std::pair<s64, size_t>{t, i});
                 const int through = split_through_[{counter, int(k)}]++;
                 if (i != display_car()) lead_gap(flow, i, through, it->second.second, it->second.first - t);
+                session_best_.section_crossed(i, k, flow.lap_ms(i));
                 if (i == 0 && ghost_lap_open_ && !replaying_) {
                     if (ghost_sections_.size() <= size_t(sec)) ghost_sections_.resize(size_t(sec) + 1, -1);
                     ghost_sections_[size_t(sec)] = flow.lap_ms(0);
@@ -1683,7 +1692,11 @@ public:
                     split_index_ = sec, split_ms_ = flow.lap_ms(i), split_steps_ = 0, lead_gap_steps_ = -1, split_timed_ = !mission;
                     split_gap_ms_ = first ? 0 : t - it->second.first, split_gap_car_ = first ? -1 : int(it->second.second);
                     split_to_best_ = false;
-                    if (const std::string& q = setup_.sequence; q == "time_trial" || q == "freerun" || is_license(q)) {
+                    if (const std::string& q = setup_.sequence; free_practice(setup_)) {
+                        split_gap_ms_ = 0, split_gap_car_ = -1;
+                        if (const std::optional<s64> gap = session_best_.section_gap(k, split_ms_))
+                            split_to_best_ = true, split_gap_ms_ = *gap;
+                    } else if (q == "time_trial" || q == "freerun" || is_license(q)) {
                         split_gap_ms_ = 0, split_gap_car_ = -1;
                         if (i == 0 && !replaying_ && !demonstrating() && !watched_)
                             if (const std::optional<s64> d = best_run_.section_diff(size_t(sec), split_ms_))
@@ -2168,6 +2181,7 @@ public:
         // The race's count again over the recorded states (the display's place, laps and times), from its start.
         // Its lap and section lines from that count (the gaps to the first car through each line counted anew).
         split_prev_.clear(), split_first_.clear(), split_through_.clear(), lap_first_.clear(), laps_seen_.clear(), lap_through_.clear();
+        session_best_.reset();
         event_steps_ = split_steps_ = lead_gap_steps_ = gap_line_steps_ = -1, license_line_ms_ = -1, machine_line_.clear();
         event_gap_ms_ = 0, event_gap_car_ = -1, event_to_best_ = split_to_best_ = false;
         replay_flow_.begin(flow_setup(history_[0]), history_[0]);
@@ -3998,6 +4012,7 @@ public:
     }
 private:
     std::vector<float> splits_, split_prev_;          // the split points (m along the lap); each car's last place
+    race::SessionBestLap session_best_;               // overall best lap and its section times (race +0x928 .. +0x968)
     std::map<std::pair<int, int>, std::pair<s64, size_t>> split_first_; // (crossings, split) -> the race clock when the first car passed, and that car
     std::map<std::pair<int, int>, int> split_through_;                  // (crossings, split) -> how many cars have passed
     int split_steps_ = -1, split_index_ = 0;
