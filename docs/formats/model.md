@@ -396,7 +396,9 @@ stripe running down the tail), and the glass leaves its depth before the cabin b
 car's opaque passes first write their depth alone, the nearest car first, before the course
 (`render::DrawItem::depth_prepass`, `DrawOptions::prepass_first`): drawn far to near, the cars would otherwise shade the
 hidden parts of the cars behind them and of the course (a long lens on six cars together: 49-50 fps on an Adreno 650,
-56-57 with it, as fast as the cars in their list's order with the blended passes after every opaque one).
+56-57 with it, as fast as the cars in their list's order with the blended passes after every opaque one). A mod's
+body of its own (a glTF) is not drawn in model order: its file lists its parts in any order, so its blended ones come
+after the opaque ones.
 The race bodies' switch is the first 0x07 at the program's top level (outside every push). On 785
 of the US disc's 807 `car/lod` bodies it comes right after a 0x22 at the program's start and the
 far level calls callback 46 (below); on 16 it follows the four wheels' constructs, each of which

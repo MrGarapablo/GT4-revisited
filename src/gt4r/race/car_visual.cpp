@@ -497,6 +497,7 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
     if (mod && mod->glb) try {
             own = own_body(*mod, spec, name);
             moving_.reset(); // (the model's moving parts are its body's)
+            own_body_ = true;
         } catch (const std::exception& e) {
             LOG_WARN("Car %s: its body of its own (%s): %s; the model's is drawn", name.c_str(), mod->glb_path.c_str(), e.what());
         }
@@ -1201,8 +1202,9 @@ void CarVisual::add_items(std::vector<render::DrawItem>& items, const CarState& 
         render::DrawItem it{m, body, lod};
         it.far_whole = true;
         // Every pass in model order, as the car's program draws (a part drawn after a decal covers it), and the opaque ones'
-        // depth first (the cars are drawn far to near: what the nearer ones hide is not shaded).
-        it.model_order = it.depth_prepass = true;
+        // depth first (the cars are drawn far to near: what the nearer ones hide is not shaded). Not a mod's body of its own:
+        // its file lists its parts in any order, so its see-through ones are drawn after the solid ones.
+        it.model_order = it.depth_prepass = !own_body_;
         items.push_back(it);
         // (The shapes the body's script moves: a pace car's light bar; the 1886 Benz's flywheel and belts.)
         if (moving_) {
