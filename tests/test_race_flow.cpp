@@ -7,6 +7,7 @@
 #include "gt4r/formats/course/runway.h"
 #include "gt4r/race/aspec_points.h"
 #include "gt4r/race/race_flow.h"
+#include "gt4r/race/sections.h"
 #include "gt4r/race/car_pose.h"
 #include "gt4r/race/drive_camera.h"
 #include "gt4r/race/start_camera.h"
@@ -1110,4 +1111,32 @@ TEST(race_best_run_record) {
     CHECK(best.total_ms == 95000 && best.section_diff(1, 61500) == -500);
     best.clear_all();
     CHECK(best.total_ms == -1 && best.sections.empty() && !best.finish_diff(95000).has_value());
+}
+
+TEST(race_session_best_lap_splits) {
+    // Free Qualify and Practice (DynamicsConductorFreePractice 0x3F5028 / 0x3F5150, 0x3C0C60 / 0x3C0CC8):
+    // no gap before any car completes a lap; once a lap finishes, its lap time and section times become the
+    // session's reference, and only a faster completed lap replaces both.
+    race::SessionBestLap best;
+    CHECK(!best.section_gap(0, 20000) && !best.lap_gap(60000));
+    // Car 1 (an opponent rolling out ahead of the player's pit start) records section times and finishes lap 1.
+    best.section_crossed(1, 0, 20000);
+    best.section_crossed(1, 1, 42000);
+    CHECK(!best.section_gap(0, 21000)); // still no completed lap yet
+    CHECK(best.lap_finished(1, 65000));
+    // Car 0 (the player on its first timed lap) sees signed gaps to car 1's best lap, never a wall-clock offset.
+    CHECK(best.section_gap(0, 20500) == 500);
+    CHECK(best.section_gap(1, 41200) == -800);
+    best.section_crossed(0, 0, 20500);
+    best.section_crossed(0, 1, 41200);
+    // Player beats the session best: lap gap is computed against the previous best before lap_finished updates it.
+    CHECK(best.lap_gap(64000) == -1000);
+    CHECK(best.lap_finished(0, 64000));
+    // Now the player's lap (20500 / 41200 / 64000) is the reference; a slower lap by car 1 does not replace it.
+    best.section_crossed(1, 0, 19500);
+    best.section_crossed(1, 1, 43000);
+    CHECK(!best.lap_finished(1, 66000));
+    CHECK(best.section_gap(0, 20500) == 0 && best.section_gap(1, 41200) == 0 && best.lap_gap(64000) == 0);
+    best.reset();
+    CHECK(!best.section_gap(0, 20500) && !best.lap_gap(64000));
 }
