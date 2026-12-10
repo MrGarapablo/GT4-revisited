@@ -330,7 +330,7 @@ bool App::init(int argc, char** argv) {
         if (a == "--host") online = {gt3r::LaunchSession::Kind::Host, {}, {}};
         else if (a == "--join" && has_value) online = {gt3r::LaunchSession::Kind::Join, argv[++i], {}};
         else if (std::string server, code; gt3r::net::parse_join_link(a, server, code)) // gt4r://join/<CODE>
-            online = {gt3r::LaunchSession::Kind::Join, code, server};
+            online = {gt3r::LaunchSession::Kind::Join, code, server, true};
         else if (a == "--browse" && has_value) browse_ = argv[++i];
         else if (a == "--shot" && has_value) shot_path_ = argv[++i];
         else if (a == "--screen" && has_value) start_ = argv[++i];

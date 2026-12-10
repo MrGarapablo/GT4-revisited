@@ -111,7 +111,7 @@ void Presence::frame(App& app, const Screen* top) {
     if (top && top->update_prompts() && app.disc() && gt3r::net::join_links().waiting()) {
         std::string server, code;
         if (gt3r::net::parse_join_link(gt3r::net::join_links().take().value_or(""), server, code)) {
-            gt3r::request_launch_session({gt3r::LaunchSession::Kind::Join, code, server});
+            gt3r::request_launch_session({gt3r::LaunchSession::Kind::Join, code, server, true});
             if (top->follows_aspect()) app.pop(); // (the game's title: its menus give way)
             app.push(make_online_game_screen(app));
             return; // (`top` is gone)

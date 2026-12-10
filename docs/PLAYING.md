@@ -495,7 +495,7 @@ Gran Turismo 4: Prologue has no such race. Leaving the lobby goes back to where 
 
 A link such as `gt4r://join/ABCD-2345` (opened from a browser, a chat or a web page) joins that session as *Join with a
 code* does, starting the game when it is not running; `?server=relay.example.org:7650` after it joins through that relay
-server. The game registers the link for you each time it starts on Windows, Linux and macOS.
+server, and when it is not your own the game shows its name and asks first. The game registers the link for you each time it starts on Windows, Linux and macOS.
 
 Copies of two versions of the game may not meet: the page says which must be updated. The lobby's choices are kept in
 `config.ini`:
