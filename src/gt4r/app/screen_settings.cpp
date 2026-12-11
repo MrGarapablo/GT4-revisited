@@ -311,7 +311,6 @@ private:
                      [set](size_t i) { set([&](auto& n) { n.car_detail = settings::CarDetail(i); }); });
         rows_.choice("Generate LODs for mod cars", {"Off", "On"}, v.generate_mod_lods,
                      [set](size_t i) { set([&](auto& n) { n.generate_mod_lods = i == 1; }); });
-        rows_.choice("Reflection quality", {"Original", "High"}, v.sharp_reflections, [set](size_t i) { set([&](auto& n) { n.sharp_reflections = i == 1; }); });
         rows_.choice("Showroom wheels in races", {"Off", "On"}, v.showroom_wheels, [set](size_t i) { set([&](auto& n) { n.showroom_wheels = i == 1; }); });
         rows_.choice("Loading pages", {"Quick", "Original"}, !v.quick_loading, [set](size_t i) { set([&](auto& n) { n.quick_loading = i == 0; }); });
 
