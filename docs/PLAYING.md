@@ -200,6 +200,7 @@ menu_models = screen     ; screen (at the 3D resolution) | console (640x448)
 gpu = auto               ; auto | gles | gles_driver | off
 texture_packs = on       ; on | off
 car_detail = full        ; full | high | original (phones and tablets: high)
+generate_mod_lods = off  ; on: simpler far models made for detailed .glb mod cars without their own (car_detail original, high)
 reflections = high       ; high (the road's and the cars' reflections at the 3D resolution, the cars' to 600 m) | original (phones and tablets: original)
 showroom_wheels = on     ; on | off (phones and tablets: off)
 heat_haze = off          ; on | off (replays, as the three below)
@@ -380,6 +381,13 @@ A mod car can choose its default rim with `[model] wheel = <label>`: a wheel fro
 The menus and races use it when no other wheel is fitted; a wheel selected in GT Auto or for a race entry takes
 precedence. Without this setting the body car's wheels are kept. The wheel pack must also be installed and enabled.
 A missing rim falls back to the body car's wheels, with a warning in the log.
+
+Custom `.glb` bodies plug into GT4's race LOD system (mid-distance LOD 1, far and rear-view mirror LOD 2, and the
+`Car detail` frame-rate budget): author your own levels under `LOD 0`, `LOD 1`, and `LOD 2` nodes in the `.glb`
+(see GT3 Revisited's `MODDING.md` "Levels of detail (LODs)"). For single-LOD high-poly meshes (over 20,000 triangles)
+that do not include authored LODs, players can opt into automatic LOD 1 and LOD 2 generation on load via **Settings →
+Display → Generate LODs for mod cars** (`[video] generate_mod_lods = on`, off by default; used when **Car detail in
+races** is `Original` or `High`), keeping LOD 0 untouched close up and in menus/photo mode.
 
 `[lamps]` is the same section as GT3 Revisited's (its MODDING.md "Lamps"): `head =` (every lamp lit with the lights on,
 markers and a racing car's rear light too), `tail =` (the rear lamps lit with the lights on) and `brake =` (lit while

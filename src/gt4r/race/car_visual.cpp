@@ -314,17 +314,18 @@ render::Vec3 fit_point(const gt3r::BodyFit& f, render::Vec3 p) {
     return p;
 }
 
-// A mod's body of its own in place of the model's (a glTF: origin on the ground, the car facing +z, metres; the loader turns
-// it to this frame), moved down to the body frame's height (the ride height above the road: car_pose.cpp body_matrix), drawn
-// at the nearest level for every distance. Its reflection passes weighed as the model's own paint's are: the course's
-// factors, as GT4 draws a car (weigh_reflections).
-scene::Model own_body(const ModCarBody& b, const CarSpec& spec, const std::string& name) {
+// A mod's body of its own in place of the model's (a glTF: origin on the ground, the car facing +z, meters; the loader turns
+// it to this frame), moved down to the body frame's height (the ride height above the road: car_pose.cpp body_matrix). Keeps
+// any modder-authored LOD 0/1/2 nodes and generates LOD 1/2 automatically for single-LOD high-poly bodies. Its reflection
+// passes are weighed as the model's own paint's are: the course's factors, as GT4 draws a car (weigh_reflections).
+scene::Model own_body(const ModCarBody& b, const CarSpec& spec, const std::string& name, bool generate_lods) {
     gt3r::GlbOptions go;
     go.paint = b.paint;
+    go.generate_lods = generate_lods;
     scene::Model m = gt3r::load_glb(*b.glb, go, name + "/own");
     const float down = 0.5f * (spec.ride_height[0] + spec.ride_height[1]) + b.lower;
     for (scene::Mesh& mesh : m.meshes) {
-        mesh.lod = 0;
+        if (mesh.lod < 0) mesh.lod = 0;
         for (scene::Vertex& v : mesh.vertices) v.pos[1] -= down;
         for (scene::Primitive& p : mesh.primitives)
             if (p.flags & scene::kEnvironmentMap) {
@@ -397,6 +398,7 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
     // without callback 46 (22 of the 807: their wheels' constructs come first, each with a switch of its
     // own) draws its wheels by their callbacks at every level, and its far level is built as the others.
     const int kLevels = far_wheel_face_ ? kWheelLevels : std::clamp(lod_levels_, 1, 3);
+    part_levels_ = kLevels;
     Bytes far_body;
     int far_set = -1;
     // The wheel set: a fitted wheel's, else the car file's own.
@@ -495,7 +497,7 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
     const ModCarBody* mod = opt.mod_body.get();
     std::optional<scene::Model> own;
     if (mod && mod->glb) try {
-            own = own_body(*mod, spec, name);
+            own = own_body(*mod, spec, name, opt.generate_mod_lods);
             moving_.reset(); // (the model's moving parts are its body's)
             own_body_ = true;
         } catch (const std::exception& e) {
@@ -531,8 +533,11 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
                 lods_ = std::max(lods_, mesh.lod + 1);
                 if (mesh.lod >= 0 && mesh.lod < int(triangles.size())) triangles[size_t(mesh.lod)] += mesh.indices.size() / 3;
             }
-            for (size_t l = 0; l < triangles.size(); ++l) body_shown_[l] = draws_body(int(triangles[l]), int(triangles[0]));
-            occluder_.add(m);
+            if (own) far_wheel_face_ = false; // a mod .glb does not bake wheels into LOD 2
+            for (size_t l = 0; l < triangles.size(); ++l)
+                body_shown_[l] = own ? (triangles[l] > 0) : draws_body(int(triangles[l]), int(triangles[0]));
+            const int occluder_lod = (own && triangles[0] > 20000 && triangles[1] > 0) ? 1 : 0;
+            occluder_.add(m, occluder_lod);
             occluder_.build();
             if (opt.hood_profile) hood_ = hood_camera_profile(m, spec.wheelbase);
             if (!opt.showroom_car.empty()) rim_cover_.add(body_cover(m)), rim_cover_.build(); // (the rims the body hides: rim_hidden)
@@ -1145,7 +1150,7 @@ void CarVisual::set_still_skeleton(size_t seat, const posture::Skeleton& s) {
 }
 
 int CarVisual::level(const CarState& s, const render::Vec3& eye, const LodView* view) const {
-    const auto shown = [&](int level) { return shown_level(level, lods_, body_shown_.data(), int(body_shown_.size())); };
+    const auto shown = [&](int level) { return own_body_ ? own_level(level, body_shown_.data(), int(body_shown_.size())) : shown_level(level, lods_, body_shown_.data(), int(body_shown_.size())); };
     if (view && view->nearest) return shown(0);
     if (!view) return shown(render::length(v3(s.position) - eye) < 30.0f ? 0 : 1);
     // The program's choice (0x07 with the car's callback, 0x4539A8): the view's level if it gives one, else by the size
@@ -1166,6 +1171,7 @@ size_t CarVisual::triangles(const CarState& s, int lod, int copies, float step) 
             if (mesh.lod == level)
                 for (const gt3r::scene::Primitive& p : mesh.primitives) n += size_t(p.index_count / 3) * size_t(times);
     };
+    const int part_lod = own_body_ ? std::min(lod, part_levels_ - 1) : lod; // (as add_items)
     const size_t b = s.brake_lamps ? 1 : 0;
     add(wing_.get(), std::min(lod, wing_lods_ - 1));
     add(body_[b].get(), lod);
@@ -1173,10 +1179,10 @@ size_t CarVisual::triangles(const CarState& s, int lod, int copies, float step) 
         add(moving_->band[b].gpu.get(), lod);
         for (const auto& part : moving_->parts) add(part.gpu[b].get(), lod);
     }
-    for (const auto& part : link_parts_) add(part.get(), lod);
+    for (const auto& part : link_parts_) add(part.get(), part_lod);
     for (size_t w = 0; w < 4; ++w) {
         if (lod >= kWheelLevels && far_wheel_face_) break;
-        add(brakes_[w].get(), gt3_file_ ? 0 : lod);
+        add(brakes_[w].get(), gt3_file_ ? 0 : part_lod);
         if (!wheel_drawn_[w]) continue;
         const bool turning = wheel_turning(s.wheels[w], step);
         if (lod == 0 && showroom_wheels_[w]) add(showroom_wheels_[w].get(), 0, turning ? copies : 1);
@@ -1189,6 +1195,8 @@ void CarVisual::add_items(std::vector<render::DrawItem>& items, const CarState& 
                           const Motion* motion) const {
     const Mat4 body = body_matrix(s);
     const int lod = level(s, eye, view);
+    // (a mod's body of its own draws no wheels at any level: its far level keeps the parts the car's has at its last)
+    const int part_lod = own_body_ ? std::min(lod, part_levels_ - 1) : lod;
     std::optional<Mat4> to_body; // (for rim_hidden, made when a rim asks)
     if (wing_) {
         render::DrawItem it{wing_.get(), body * render::translate(wing_place_) * render::scale({wing_scale_, wing_scale_, wing_scale_}), std::min(lod, wing_lods_ - 1)};
@@ -1229,7 +1237,7 @@ void CarVisual::add_items(std::vector<render::DrawItem>& items, const CarState& 
     if (!link_parts_.empty()) {
         const std::vector<Mat4> frames = link_frames(s, spec_, links_);
         for (size_t k = 0; k < link_parts_.size() && k < frames.size(); ++k)
-            if (link_parts_[k]) items.push_back({link_parts_[k].get(), body * frames[k], lod});
+            if (link_parts_[k]) items.push_back({link_parts_[k].get(), body * frames[k], part_lod});
     }
     for (int w = 0; w < 4; ++w) {
         // The brake parts in the wheel's frame; the tire and the wheel turned and scaled in it, with
@@ -1253,9 +1261,9 @@ void CarVisual::add_items(std::vector<render::DrawItem>& items, const CarState& 
                     items.push_back(it);
                 }
             }
-        } else if (brakes_[size_t(w)]) items.push_back({brakes_[size_t(w)].get(), wheel_frame(s, spec_, w), lod});
+        } else if (brakes_[size_t(w)]) items.push_back({brakes_[size_t(w)].get(), wheel_frame(s, spec_, w), part_lod});
         if (const float glow = brake_glow(s.wheels[w].brake_heat); !gt3_file_ && glow > 0 && glows_[size_t(w)]) {
-            render::DrawItem it{glows_[size_t(w)].get(), wheel_frame(s, spec_, w), lod};
+            render::DrawItem it{glows_[size_t(w)].get(), wheel_frame(s, spec_, w), part_lod};
             it.alpha = glow;
             items.push_back(it);
         }
@@ -1486,6 +1494,12 @@ int shown_level(int level, int levels, const bool* drawn, int drawn_count) {
         if (drawn[l]) return l;
     for (int l = std::min(level, n) - 1; l >= 0; --l)
         if (drawn[l]) return l;
+    return level;
+}
+
+int own_level(int level, const bool* drawn, int drawn_count) {
+    level = std::clamp(level, 0, drawn_count - 1);
+    while (level > 0 && !drawn[level]) --level;
     return level;
 }
 
