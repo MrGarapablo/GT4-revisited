@@ -1074,6 +1074,7 @@ public:
         event_steps_ = -1, license_line_ms_ = -1, machine_line_.clear(), machine_speed_ = gt3r::ee::F();
         release_past_line();
         begin_start_camera(false);
+        heard_vel_.reset();
         if (net_) attach_online(net_); // (the world's session may be a new one)
     }
 
@@ -1717,9 +1718,16 @@ public:
         l.position = {pose.eye.x, pose.eye.y, pose.eye.z};
         l.right = {m[0], m[4], m[8]}, l.up = {m[1], m[5], m[9]}, l.forward = {-m[2], -m[6], -m[10]};
         const size_t heard = focus(); // the car the camera follows: a replay's, B-spec's chosen car, else the player's
-        l.velocity = cars[heard].velocity;
         const bool own = !start_camera_.active() && !replaying_ && mount_ != kTvView;
         const bool chase = race::DriveCamera::chase(mount_) || (custom() && custom()->mount == gt3r::race::CustomCamera::Mount::Follow);
+        // The camera's own velocity; at a cut the car's it rides on, none beside the course. (A view changed by a button is told
+        // by the view itself: the step clears view_cut_ before it is heard.)
+        const bool ride = viewing() && view_.ride_on(), course = !ride && (viewing() || opening_tv() || mount_ == kTvView);
+        const bool opening = start_camera_.active() && !ride;
+        race::ViewPose pit;
+        const audio::CameraVelocity::View view{int(heard), opening, course, ride ? view_.mount() : mount_, ride && view_.look_back(), !replaying_ && world_->pit_camera(heard, pit), license_fail_view(), finish_view()};
+        const std::optional<race::Vec3> velocity = heard_vel_.step(l.position, view, view_cut_);
+        l.velocity = velocity ? *velocity : opening || (course && tv_valid_) ? race::Vec3{} : cars[heard].velocity;
         l.kind = pose.heard_in_car ? audio::SoundListener::Kind::InCar : own && chase ? audio::SoundListener::Kind::Chase : audio::SoundListener::Kind::Other;
         const sim::Session* rerun = replaying_ && rerun_ ? world_->session() : nullptr; // (the race run again: its hits, wheels, torques)
         world_->present(cars, &l, int(heard), live, rerun ? rerun : replaying_ && behind_ ? &behind_->session() : nullptr);
@@ -2191,6 +2199,7 @@ public:
         replay_camera_.reset();
         world_->clear_effects();
         begin_start_camera(true);
+        heard_vel_.reset();
     }
     // A replay's lap and section lines (✔ the original's replay in Display: "T2 0'53.364" with "+ 0'05.058" under it), as the race's.
     void step_replay_lines(const race::RaceFlow::Events& ev) {
@@ -3727,6 +3736,7 @@ public:
         name_steps_ = watched_ && !replaying_ && !menu_scene_ ? 0 : -1;
         camera_.reset(world_->cars()[car]);
         replay_camera_.reset();
+        heard_vel_.reset();
         prev_cars_.clear(); // (no frame between the two cars' views)
     }
 
@@ -3852,6 +3862,7 @@ private:
     race::ViewPose tv_prev_;
     bool tv_prev_valid_ = false;
     bool view_cut_ = false; // the last step cut the replay cameras' view
+    audio::CameraVelocity heard_vel_;
     bool before_ = false; // the pose asked for is the last step but one's
     float blend_ = 1;
     int dissolve_total_ = 0, dissolve_left_ = 0;
