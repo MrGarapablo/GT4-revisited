@@ -1939,7 +1939,13 @@ RaceWorld::Scene RaceWorld::collect(std::span<const race::CarState> cars, const 
         for (Impl::MovingDriver& d : m.drivers) d.posed = false;
     }
     // (A photo's pictures take their lists whole: a step of the fade's whole time.)
-    const std::vector<u16>* all_nodes = unlimited ? course_->all_nodes_ordered(pose.eye, lists) : nullptr;
+    render::Mat4 unlimited_vp;
+    const render::Mat4* unlimited_vp_ptr = nullptr;
+    if (unlimited && !m.eyes && aspect > 0.0f) {
+        unlimited_vp = render::perspective(pose.fovy(aspect), aspect, pose.near, far) * pose.view;
+        unlimited_vp_ptr = &unlimited_vp;
+    }
+    const std::vector<u16>* all_nodes = unlimited ? course_->all_nodes_ordered(pose.eye, lists, unlimited_vp_ptr) : nullptr;
     if (!unlimited) v.fade.update(course_->visible_nodes(pose.eye, lists), pose.eye, photo ? gt3r::race::SceneryFade::kSeconds : kStep);
     m.items.clear();
     // The view's axes in course space (the rows of the view matrix's turn).

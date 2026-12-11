@@ -160,3 +160,51 @@ TEST(course_proxy_filter_rules) {
     CHECK(f3.dropped_proxies == size_t(0));
     CHECK((f3.kept_nodes == std::vector<u16>{0, 1}));
 }
+
+TEST(software_occluder_conservative) {
+    // Camera at origin looking down -Z (standard OpenGL/SDL view = identity).
+    const gt3r::render::Mat4 proj = gt3r::render::perspective(1.0f, 16.0f / 9.0f, 0.25f, 15000.0f);
+    race::SoftwareOccluder occ;
+
+    // A solid tiled wall at z = -20 covering x in [-10, 10], y in [-6, 6] made of two CCW triangles
+    // sharing a diagonal seam (verifies watertight interior with zero seam cracks).
+    const race::SoftwareOccluder::Tri t0{{{-10, -6, -20}, {10, -6, -20}, {10, 6, -20}}, false};
+    const race::SoftwareOccluder::Tri t1{{{-10, -6, -20}, {10, 6, -20}, {-10, 6, -20}}, false};
+    occ.clear();
+    occ.rasterize_triangle(proj, t0);
+    occ.rasterize_triangle(proj, t1);
+    occ.build_tiles();
+
+    // Box strictly behind the wall (straddling the diagonal seam): occluded.
+    const float behind_mn[3] = {-4, -2, -60}, behind_mx[3] = {4, 2, -40};
+    CHECK(occ.aabb_occluded(proj, behind_mn, behind_mx));
+
+    // Box in front of the wall: never occluded.
+    const float front_mn[3] = {-2, -2, -15}, front_mx[3] = {2, 2, -10};
+    CHECK(!occ.aabb_occluded(proj, front_mn, front_mx));
+
+    // Box peeking past the top edge of the wall: never occluded.
+    const float peek_mn[3] = {-2, 0, -45}, peek_mx[3] = {2, 20, -40};
+    CHECK(!occ.aabb_occluded(proj, peek_mn, peek_mx));
+
+    // Box crossing the near plane: never occluded.
+    const float near_mn[3] = {-1, -1, -5}, near_mx[3] = {1, 1, 1};
+    CHECK(!occ.aabb_occluded(proj, near_mn, near_mx));
+
+    // Back-facing single-sided CW wall must NOT occlude; double-sided CW wall MUST occlude.
+    const race::SoftwareOccluder::Tri cw0{{{-10, -6, -20}, {10, 6, -20}, {10, -6, -20}}, false};
+    const race::SoftwareOccluder::Tri cw1{{{-10, -6, -20}, {-10, 6, -20}, {10, 6, -20}}, false};
+    occ.clear();
+    occ.rasterize_triangle(proj, cw0);
+    occ.rasterize_triangle(proj, cw1);
+    occ.build_tiles();
+    CHECK(!occ.aabb_occluded(proj, behind_mn, behind_mx));
+
+    race::SoftwareOccluder::Tri d0 = cw0, d1 = cw1;
+    d0.double_sided = d1.double_sided = true;
+    occ.clear();
+    occ.rasterize_triangle(proj, d0);
+    occ.rasterize_triangle(proj, d1);
+    occ.build_tiles();
+    CHECK(occ.aabb_occluded(proj, behind_mn, behind_mx));
+}

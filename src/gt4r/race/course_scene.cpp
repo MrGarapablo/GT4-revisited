@@ -524,6 +524,192 @@ void CourseProxyFilter::select(const std::vector<u16>& active_list, std::vector<
     }
 }
 
+void SoftwareOccluder::clear() { raw_.fill(0.0f); }
+
+void SoftwareOccluder::rasterize_triangle(const render::Mat4& vp, const Tri& tri) {
+    struct ClipV {
+        float x, y, w;
+    };
+    auto xform = [&](const float p[3]) -> ClipV {
+        return {
+            vp.at(0, 0) * p[0] + vp.at(0, 1) * p[1] + vp.at(0, 2) * p[2] + vp.at(0, 3),
+            vp.at(1, 0) * p[0] + vp.at(1, 1) * p[1] + vp.at(1, 2) * p[2] + vp.at(1, 3),
+            vp.at(3, 0) * p[0] + vp.at(3, 1) * p[1] + vp.at(3, 2) * p[2] + vp.at(3, 3),
+        };
+    };
+    constexpr float kNear = 0.25f;
+    const ClipV in[3] = {xform(tri.v[0]), xform(tri.v[1]), xform(tri.v[2])};
+    if (in[0].w <= kNear && in[1].w <= kNear && in[2].w <= kNear) return;
+    if ((in[0].x < -in[0].w && in[1].x < -in[1].w && in[2].x < -in[2].w) ||
+        (in[0].x > in[0].w && in[1].x > in[1].w && in[2].x > in[2].w) ||
+        (in[0].y < -in[0].w && in[1].y < -in[1].w && in[2].y < -in[2].w) ||
+        (in[0].y > in[0].w && in[1].y > in[1].w && in[2].y > in[2].w))
+        return;
+
+    ClipV poly[4];
+    int n_out = 0;
+    if (in[0].w >= kNear && in[1].w >= kNear && in[2].w >= kNear) {
+        poly[0] = in[0], poly[1] = in[1], poly[2] = in[2], n_out = 3;
+    } else {
+        for (int i = 0; i < 3; ++i) {
+            const ClipV& a = in[i];
+            const ClipV& b = in[(i + 1) % 3];
+            const bool a_in = a.w >= kNear, b_in = b.w >= kNear;
+            if (a_in) poly[n_out++] = a;
+            if (a_in != b_in) {
+                const float t = (kNear - a.w) / (b.w - a.w);
+                poly[n_out++] = {a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), kNear};
+            }
+        }
+        if (n_out < 3) return;
+    }
+
+    auto draw_tri = [&](const ClipV& c0, const ClipV& c1, const ClipV& c2) {
+        const float iw0 = 0.998f / c0.w, iw1 = 0.998f / c1.w, iw2 = 0.998f / c2.w;
+        float sx0 = (c0.x / c0.w * 0.5f + 0.5f) * float(kW);
+        float sy0 = (c0.y / c0.w * 0.5f + 0.5f) * float(kH);
+        float sx1 = (c1.x / c1.w * 0.5f + 0.5f) * float(kW);
+        float sy1 = (c1.y / c1.w * 0.5f + 0.5f) * float(kH);
+        float sx2 = (c2.x / c2.w * 0.5f + 0.5f) * float(kW);
+        float sy2 = (c2.y / c2.w * 0.5f + 0.5f) * float(kH);
+        float w0 = iw0, w1 = iw1, w2 = iw2;
+
+        float area2 = (sx1 - sx0) * (sy2 - sy0) - (sy1 - sy0) * (sx2 - sx0);
+        if (area2 <= 0.0f) {
+            if (!tri.double_sided || area2 == 0.0f) return;
+            std::swap(sx1, sx2);
+            std::swap(sy1, sy2);
+            std::swap(w1, w2);
+            area2 = -area2;
+        }
+        if (area2 < 0.5f) return;
+
+        const int ix0 = std::max(0, int(std::floor(std::min({sx0, sx1, sx2}))));
+        const int ix1 = std::min(kW - 1, int(std::floor(std::max({sx0, sx1, sx2}))));
+        const int iy0 = std::max(0, int(std::floor(std::min({sy0, sy1, sy2}))));
+        const int iy1 = std::min(kH - 1, int(std::floor(std::max({sy0, sy1, sy2}))));
+        if (ix0 > ix1 || iy0 > iy1) return;
+
+        const float A0 = sy0 - sy1, B0 = sx1 - sx0, C0 = sx0 * sy1 - sx1 * sy0;
+        const float A1 = sy1 - sy2, B1 = sx2 - sx1, C1 = sx1 * sy2 - sx2 * sy1;
+        const float A2 = sy2 - sy0, B2 = sx0 - sx2, C2 = sx2 * sy0 - sx0 * sy2;
+
+        const float inv_area = 1.0f / area2;
+        const float diw_dx = ((w1 - w0) * (sy2 - sy0) - (w2 - w0) * (sy1 - sy0)) * inv_area;
+        const float diw_dy = ((w2 - w0) * (sx1 - sx0) - (w1 - w0) * (sx2 - sx0)) * inv_area;
+        const float iw_floor = std::min({w0, w1, w2});
+
+        const float px0 = float(ix0) + 0.5f, py0 = float(iy0) + 0.5f;
+        float r0 = A0 * px0 + B0 * py0 + C0;
+        float r1 = A1 * px0 + B1 * py0 + C1;
+        float r2 = A2 * px0 + B2 * py0 + C2;
+        float riw = w0 + diw_dx * (px0 - sx0) + diw_dy * (py0 - sy0);
+
+        // Watertight pixel-center rasterization so adjacent triangles of the same wall leave no
+        // cracks along shared edges; build_tiles() erodes silhouettes conservatively afterward.
+        for (int y = iy0; y <= iy1; ++y) {
+            float e0 = r0, e1 = r1, e2 = r2, iw = riw;
+            float* row = &raw_[size_t(y) * kW];
+            bool hit = false;
+            for (int x = ix0; x <= ix1; ++x) {
+                if (e0 >= 0.0f && e1 >= 0.0f && e2 >= 0.0f) {
+                    hit = true;
+                    const float c_iw = iw > iw_floor ? iw : iw_floor;
+                    if (c_iw > row[x]) row[x] = c_iw;
+                } else if (hit) {
+                    break; // convex triangle: once exited on this scanline, no more pixels inside
+                }
+                e0 += A0, e1 += A1, e2 += A2, iw += diw_dx;
+            }
+            r0 += B0, r1 += B1, r2 += B2, riw += diw_dy;
+        }
+    };
+    draw_tri(poly[0], poly[1], poly[2]);
+    if (n_out == 4) draw_tri(poly[0], poly[2], poly[3]);
+}
+
+void SoftwareOccluder::build_tiles() {
+    // 5-tap conservative cross min-erosion (center + 4 orthogonal neighbors): preserves solid wall
+    // interiors watertightly while shrinking silhouettes inward by 1 cell without over-eroding corners.
+    for (int y = 0; y < kH; ++y) {
+        const float* r_up = &raw_[size_t(std::max(y - 1, 0)) * kW];
+        const float* r_mid = &raw_[size_t(y) * kW];
+        const float* r_dn = &raw_[size_t(std::min(y + 1, kH - 1)) * kW];
+        float* dst = &buf_[size_t(y) * kW];
+        for (int x = 0; x < kW; ++x) {
+            const float c = r_mid[x];
+            if (c == 0.0f) {
+                dst[x] = 0.0f;
+                continue;
+            }
+            const float l = r_mid[x > 0 ? x - 1 : 0];
+            const float r = r_mid[x + 1 < kW ? x + 1 : kW - 1];
+            dst[x] = std::min({c, l, r, r_up[x], r_dn[x]});
+        }
+    }
+    for (int ty = 0; ty < kTilesY; ++ty) {
+        for (int tx = 0; tx < kTilesX; ++tx) {
+            float mn = 1e30f;
+            const int y0 = ty * kTileH, x0 = tx * kTileW;
+            for (int y = y0; y < y0 + kTileH; ++y) {
+                const float* row = &buf_[size_t(y) * kW + size_t(x0)];
+                for (int x = 0; x < kTileW; ++x)
+                    if (row[x] < mn) mn = row[x];
+            }
+            tile_min_[size_t(ty * kTilesX + tx)] = mn;
+        }
+    }
+}
+
+bool SoftwareOccluder::aabb_occluded(const render::Mat4& vp, const float mn[3], const float mx[3]) const {
+    constexpr float kPad = 0.15f;
+    constexpr float kNear = 0.25f;
+    const float xs[2] = {mn[0] - kPad, mx[0] + kPad};
+    const float ys[2] = {mn[1] - kPad, mx[1] + kPad};
+    const float zs[2] = {mn[2] - kPad, mx[2] + kPad};
+    float min_sx = 1e30f, max_sx = -1e30f, min_sy = 1e30f, max_sy = -1e30f, min_w = 1e30f;
+    for (int i = 0; i < 8; ++i) {
+        const float x = xs[i & 1], y = ys[(i >> 1) & 1], z = zs[(i >> 2) & 1];
+        const float cw = vp.at(3, 0) * x + vp.at(3, 1) * y + vp.at(3, 2) * z + vp.at(3, 3);
+        if (cw <= kNear) return false; // crosses or behind near plane: never cull
+        const float cx = vp.at(0, 0) * x + vp.at(0, 1) * y + vp.at(0, 2) * z + vp.at(0, 3);
+        const float cy = vp.at(1, 0) * x + vp.at(1, 1) * y + vp.at(1, 2) * z + vp.at(1, 3);
+        const float iw = 1.0f / cw;
+        const float sx = (cx * iw * 0.5f + 0.5f) * float(kW);
+        const float sy = (cy * iw * 0.5f + 0.5f) * float(kH);
+        if (sx < min_sx) min_sx = sx;
+        if (sx > max_sx) max_sx = sx;
+        if (sy < min_sy) min_sy = sy;
+        if (sy > max_sy) max_sy = sy;
+        if (cw < min_w) min_w = cw;
+    }
+    if (max_sx < 0.0f || min_sx >= float(kW) || max_sy < 0.0f || min_sy >= float(kH)) return true;
+
+    const int qx0 = std::clamp(int(std::floor(min_sx)), 0, kW - 1);
+    const int qx1 = std::clamp(int(std::floor(max_sx)), 0, kW - 1);
+    const int qy0 = std::clamp(int(std::floor(min_sy)), 0, kH - 1);
+    const int qy1 = std::clamp(int(std::floor(max_sy)), 0, kH - 1);
+    const float box_max_iw = 1.0f / min_w;
+
+    const int tx0 = qx0 / kTileW, tx1 = qx1 / kTileW;
+    const int ty0 = qy0 / kTileH, ty1 = qy1 / kTileH;
+    bool all_tiles_occluded = true;
+    for (int ty = ty0; ty <= ty1 && all_tiles_occluded; ++ty)
+        for (int tx = tx0; tx <= tx1; ++tx)
+            if (tile_min_[size_t(ty * kTilesX + tx)] < box_max_iw) {
+                all_tiles_occluded = false;
+                break;
+            }
+    if (all_tiles_occluded) return true;
+
+    for (int y = qy0; y <= qy1; ++y) {
+        const float* row = &buf_[size_t(y) * kW];
+        for (int x = qx0; x <= qx1; ++x)
+            if (row[x] < box_max_iw) return false;
+    }
+    return true;
+}
+
 void CourseScene::build_proxy_table() const {
     if (proxy_table_built_) return;
     proxy_table_built_ = true;
@@ -559,14 +745,153 @@ void CourseScene::build_proxy_table() const {
     proxy_filter_ = CourseProxyFilter::build(proxy_info_, all_scenery_nodes_, l2, l8);
     LOG_INFO("Draw distance proxy filter: %zu static nodes kept, %zu never-in-Vls0 dropped, %zu proxies suppressed (%zu conflict pairs)",
              proxy_filter_.kept_nodes.size(), proxy_filter_.dropped_unused, proxy_filter_.dropped_proxies, proxy_filter_.conflict_pairs);
+
+    // Extract large solid opaque triangles (>= 4 m^2) per kept static node for conservative
+    // software occlusion culling of distant non-Vls0 nodes (primarily dense towns like Assisi).
+    occ_tris_.clear();
+    occ_node_start_.clear();
+    const render::GpuModel::Geometry* g = scenery_ ? scenery_->geometry() : nullptr;
+    if (g && !proxy_info_.empty()) {
+        constexpr u32 kNonOcc = scene::kAlphaBlend | scene::kAdditive | scene::kAlphaTest | scene::kMultiplyDest | scene::kAlphaOnly |
+                                scene::kDepthOnly | scene::kNoDepthWrite | scene::kAlphaFailBlend | scene::kDestAlphaTest | scene::kGlass |
+                                scene::kCoplanarOverlay;
+        const size_t N = proxy_info_.size();
+        std::vector<std::vector<SoftwareOccluder::Tri>> per_node(N);
+        const auto& meshes = scenery_->meshes();
+        for (size_t mi = 0; mi < meshes.size(); ++mi) {
+            const render::GpuModel::MeshInfo& m = meshes[mi];
+            if (m.node < 0 || size_t(m.node) >= N) continue;
+            if (size_t(m.node) < proxy_filter_.suppressed_mask.size() && proxy_filter_.suppressed_mask[size_t(m.node)]) continue;
+            const size_t v_first = size_t(m.vertex_offset);
+            const size_t v_end = mi + 1 < meshes.size() ? size_t(meshes[mi + 1].vertex_offset) : g->vertices.size();
+            if (v_end < v_first || v_end > g->vertices.size()) continue;
+            auto& dst = per_node[size_t(m.node)];
+            for (const scene::Primitive& p : m.primitives) {
+                if (p.flags & kNonOcc) continue;
+                const bool dbl = (p.flags & scene::kDoubleSided) != 0;
+                const size_t ibase = size_t(m.index_offset) + p.first_index;
+                for (u32 k = 0; k + 2 < p.index_count && ibase + k + 2 < g->indices.size(); k += 3) {
+                    const u32 i0 = g->indices[ibase + k], i1 = g->indices[ibase + k + 1], i2 = g->indices[ibase + k + 2];
+                    if (i0 >= v_end - v_first || i1 >= v_end - v_first || i2 >= v_end - v_first) continue;
+                    const auto& gv0 = g->vertices[v_first + i0].pos;
+                    const auto& gv1 = g->vertices[v_first + i1].pos;
+                    const auto& gv2 = g->vertices[v_first + i2].pos;
+                    const render::Vec3 a = m.transform.transform_point({gv0[0], gv0[1], gv0[2]});
+                    const render::Vec3 b = m.transform.transform_point({gv1[0], gv1[1], gv1[2]});
+                    const render::Vec3 c = m.transform.transform_point({gv2[0], gv2[1], gv2[2]});
+                    const render::Vec3 e1{b.x - a.x, b.y - a.y, b.z - a.z};
+                    const render::Vec3 e2{c.x - a.x, c.y - a.y, c.z - a.z};
+                    const float cx = e1.y * e2.z - e1.z * e2.y;
+                    const float cy = e1.z * e2.x - e1.x * e2.z;
+                    const float cz = e1.x * e2.y - e1.y * e2.x;
+                    // 0.5 * |e1 x e2| >= 1.5 m^2  <=>  |e1 x e2|^2 >= 9.0
+                    if (cx * cx + cy * cy + cz * cz < 9.0f) continue;
+                    SoftwareOccluder::Tri t;
+                    t.v[0][0] = a.x, t.v[0][1] = a.y, t.v[0][2] = a.z;
+                    t.v[1][0] = b.x, t.v[1][1] = b.y, t.v[1][2] = b.z;
+                    t.v[2][0] = c.x, t.v[2][1] = c.y, t.v[2][2] = c.z;
+                    t.double_sided = dbl;
+                    dst.push_back(t);
+                }
+            }
+        }
+        occ_node_start_.resize(N + 1, 0);
+        size_t total = 0;
+        for (size_t n = 0; n < N; ++n) {
+            occ_node_start_[n] = u32(total);
+            total += per_node[n].size();
+        }
+        occ_node_start_[N] = u32(total);
+        occ_tris_.reserve(total);
+        for (auto& v : per_node) occ_tris_.insert(occ_tris_.end(), v.begin(), v.end());
+    }
 }
 
-const std::vector<u16>* CourseScene::all_nodes_ordered(const render::Vec3& eye, View base_view) const {
+const std::vector<u16>* CourseScene::all_nodes_ordered(const render::Vec3& eye, View base_view, const render::Mat4* view_proj) const {
     if (all_scenery_nodes_.empty()) return nullptr;
     const std::vector<u16>* base = visible_nodes(eye, base_view);
     if (!base) return nullptr;
     build_proxy_table();
-    proxy_filter_.select(*base, seen_nodes_, ordered_all_nodes_);
+    if (!view_proj || occ_tris_.empty()) {
+        proxy_filter_.select(*base, seen_nodes_, ordered_all_nodes_);
+        return &ordered_all_nodes_;
+    }
+
+    // Extract 5 frustum planes (left, right, bottom, top, near) for quick AABB reject.
+    const render::Mat4& vp = *view_proj;
+    float pl[5][4];
+    for (int i = 0; i < 4; ++i) {
+        pl[0][i] = vp.at(3, i) + vp.at(0, i); // left:   w + x >= 0
+        pl[1][i] = vp.at(3, i) - vp.at(0, i); // right:  w - x >= 0
+        pl[2][i] = vp.at(3, i) + vp.at(1, i); // bottom: w + y >= 0
+        pl[3][i] = vp.at(3, i) - vp.at(1, i); // top:    w - y >= 0
+        pl[4][i] = vp.at(3, i);               // near:   w >= 0
+    }
+    auto aabb_outside = [&](const float mn[3], const float mx[3]) {
+        for (int k = 0; k < 5; ++k) {
+            const float px = pl[k][0] >= 0 ? mx[0] : mn[0];
+            const float py = pl[k][1] >= 0 ? mx[1] : mn[1];
+            const float pz = pl[k][2] >= 0 ? mx[2] : mn[2];
+            if (pl[k][0] * px + pl[k][1] * py + pl[k][2] * pz + pl[k][3] < 0.0f) return true;
+        }
+        return false;
+    };
+
+    ordered_all_nodes_.clear();
+    ordered_all_nodes_.reserve(proxy_filter_.kept_nodes.size() + base->size());
+    size_t cap = std::max(proxy_filter_.suppressed_mask.size(), proxy_info_.size());
+    for (u16 n : *base) cap = std::max(cap, size_t(n) + 1);
+    for (u16 n : proxy_filter_.kept_nodes) cap = std::max(cap, size_t(n) + 1);
+    seen_nodes_.assign(cap, 0);
+
+    // 1. Emit active Vls0 nodes unconditionally (preserving local painter's order and animated nodes).
+    const size_t N = proxy_info_.size();
+    for (u16 n : *base) {
+        if (seen_nodes_[n]) continue;
+        if (n < proxy_filter_.suppressed_mask.size() && proxy_filter_.suppressed_mask[n]) continue;
+        seen_nodes_[n] = 1;
+        ordered_all_nodes_.push_back(n);
+    }
+
+    // 2. Collect frustum-visible extra static nodes (not in active Vls0).
+    const size_t active_end = ordered_all_nodes_.size();
+    for (u16 n : proxy_filter_.kept_nodes) {
+        if (seen_nodes_[n]) continue;
+        seen_nodes_[n] = 1;
+        if (size_t(n) < N && proxy_info_[n].valid && aabb_outside(proxy_info_[n].mn, proxy_info_[n].mx)) continue;
+        ordered_all_nodes_.push_back(n);
+    }
+    const size_t extra_count = ordered_all_nodes_.size() - active_end;
+    // Only pay to rasterize foreground occluders when enough extra frustum-visible nodes exist.
+    if (extra_count < 24) return &ordered_all_nodes_;
+
+    // 3. Rasterize large solid walls/hills from nearby frustum-visible active Vls0 nodes (within 250 m).
+    occ_.clear();
+    constexpr float kMaxOccDist2 = 250.0f * 250.0f;
+    for (size_t i = 0; i < active_end; ++i) {
+        const u16 n = ordered_all_nodes_[i];
+        if (size_t(n) + 1 >= occ_node_start_.size()) continue;
+        const u32 beg = occ_node_start_[n], end = occ_node_start_[size_t(n) + 1];
+        if (beg >= end || size_t(n) >= N || !proxy_info_[n].valid) continue;
+        const ProxyNodeInfo& info = proxy_info_[n];
+        // Distance from eye to closest point of AABB
+        const float dx = std::max({info.mn[0] - eye.x, 0.0f, eye.x - info.mx[0]});
+        const float dy = std::max({info.mn[1] - eye.y, 0.0f, eye.y - info.mx[1]});
+        const float dz = std::max({info.mn[2] - eye.z, 0.0f, eye.z - info.mx[2]});
+        if (dx * dx + dy * dy + dz * dz > kMaxOccDist2) continue;
+        if (aabb_outside(info.mn, info.mx)) continue;
+        for (u32 ti = beg; ti < end; ++ti) occ_.rasterize_triangle(vp, occ_tris_[ti]);
+    }
+    occ_.build_tiles();
+
+    // 4. Compact extra nodes in place, removing those conservatively occluded behind foreground walls.
+    size_t write = active_end;
+    for (size_t i = active_end; i < ordered_all_nodes_.size(); ++i) {
+        const u16 n = ordered_all_nodes_[i];
+        if (size_t(n) < N && proxy_info_[n].valid && occ_.aabb_occluded(vp, proxy_info_[n].mn, proxy_info_[n].mx)) continue;
+        ordered_all_nodes_[write++] = n;
+    }
+    ordered_all_nodes_.resize(write);
     return &ordered_all_nodes_;
 }
 

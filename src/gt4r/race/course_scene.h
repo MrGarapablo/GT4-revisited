@@ -62,6 +62,36 @@ struct CourseProxyFilter {
     void select(const std::vector<u16>& active_list, std::vector<u8>& scratch_state, std::vector<u16>& out) const;
 };
 
+// Conservative 128x72 software occlusion depth buffer (inv_w = 1/w, larger = nearer) used by
+// Unlimited draw distance to skip distant non-Vls0 nodes completely hidden behind solid opaque
+// foreground walls/hills without altering any visible pixel.
+struct SoftwareOccluder {
+    static constexpr int kW = 128;
+    static constexpr int kH = 72;
+    static constexpr int kTileW = 8;
+    static constexpr int kTileH = 8;
+    static constexpr int kTilesX = kW / kTileW; // 16
+    static constexpr int kTilesY = kH / kTileH; // 9
+
+    struct Tri {
+        float v[3][3];
+        bool double_sided = false;
+    };
+
+    void clear();
+    void rasterize_triangle(const render::Mat4& view_proj, const Tri& tri);
+    // Applies a 1-pixel 3x3 conservative min-erosion (keeping interior seams watertight while
+    // eroding all exterior silhouettes inward by 1 full cell) and builds coarse tile minimums.
+    void build_tiles();
+    // True only when the entire AABB (expanded by 0.15 m) is strictly behind solid occluders
+    // across every pixel it covers. Never culls boxes crossing or behind the near plane.
+    bool aabb_occluded(const render::Mat4& view_proj, const float mn[3], const float mx[3]) const;
+
+    std::array<float, kW * kH> raw_{};
+    std::array<float, kW * kH> buf_{};
+    std::array<float, kTilesX * kTilesY> tile_min_{};
+};
+
 class CourseScene {
 public:
     // Builds the models from a course file's bytes; `section` the race's road section (a license test's, a mission's: its own
@@ -123,8 +153,10 @@ public:
     }
     // Every active-course static scenery node, with `base_view`'s visibility list first (preserving
     // local painter's order for nearby transparent scenery) and mutually exclusive LOD proxies
-    // suppressed.
-    const std::vector<u16>* all_nodes_ordered(const render::Vec3& eye, View base_view = View::Race) const;
+    // suppressed. When `view_proj` is provided, distant non-active nodes outside the frustum or
+    // conservatively hidden behind solid foreground walls/hills are omitted.
+    const std::vector<u16>* all_nodes_ordered(const render::Vec3& eye, View base_view = View::Race,
+                                              const render::Mat4* view_proj = nullptr) const;
     // The environment block's values (fog, lights, sun, shadows), as the shared engine reads them.
     const gt3r::race::SunParams& env() const { return env_; }
     // The race view's far plane (m): Env0 +0x20, which the one-view draw puts on the screen every picture (0x33EB9C); every
@@ -212,6 +244,9 @@ private:
     mutable CourseProxyFilter proxy_filter_;
     mutable std::vector<u8> seen_nodes_;
     mutable std::vector<u16> ordered_all_nodes_;
+    mutable std::vector<SoftwareOccluder::Tri> occ_tris_;
+    mutable std::vector<u32> occ_node_start_;
+    mutable SoftwareOccluder occ_;
     void build_proxy_table() const;
     gt3r::race::Occluder occluder_;
     std::future<void> occluder_job_; // builds its tree; occluder() waits for it (after occluder_: it ends first)
