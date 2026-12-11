@@ -37,3 +37,7 @@ android/local.properties
 
 # Local notes for Claude
 /CLAUDE.md
+.claude/
+
+# Reference PDFs
+*.pdf
