@@ -7,6 +7,8 @@
 #include "formats/tex1.h"
 #include "gt4r/base/types.h"
 
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -133,6 +135,9 @@ struct DialFace {
 std::vector<DialFace> read_rev_faces(ByteSpan program, u32 load_address);
 std::vector<DialFace> read_speed_faces(ByteSpan program, u32 load_address, bool mph);
 const DialFace* pick_face(const std::vector<DialFace>& faces, float value);
+// A dial face's picture set from the first of the disc's race display packs that has it (`read`: a file of the disc by its path). The
+// faces are number rings, the same in every language, but a language's pack may lack some (Japan's disc has all 13 in JP/ and TW/ alone).
+std::optional<Bytes> find_dial_face(const std::function<std::optional<Bytes>(const std::string&)>& read, const std::string& picture);
 // A rev counter's dial maximum for a rev limit: the next whole thousand at or above limit - 100.
 float rev_dial_maximum(float rev_limit);
 // A needle's direction for a value: degrees clockwise on the screen from the +x axis.

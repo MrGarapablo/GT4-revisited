@@ -550,6 +550,7 @@ std::string Runtime::translate(const Value& module, const std::string& page, con
 // ---------------------------------------------------------------------------------------------
 
 void Runtime::unload_project() {
+    page_music_.clear();
     running_.clear();
     events_.clear();
     pages_.clear();
@@ -978,6 +979,7 @@ void Runtime::step_frame_objects() {
         ++i;
     }
     step_transition(transition, ready, !transition_shown || transition_shown());
+    step_page_music();
     for (const auto& page : pages_) {
         if (!held) step_widgets(*this, *page);
         pack_page(*page);
@@ -1070,9 +1072,10 @@ void Runtime::open_page(const std::shared_ptr<LiveWidget>& page, bool replace, s
     // A page's root window calls keepMusic with its bgm string (mRootWindow::vf90 0x23502C;
     // empty when the layout omits bgm, stopping sequenced music without touching streams).
     // Prologue's layouts name no music, so leave its music untouched when bgm is absent.
+    // Behind a transition the last page's music plays on until the page comes in (step_page_music).
     if (!is_prologue() || page->data.has("bgm")) {
-        const Value group = Value::string(page->data.text("bgm"));
-        sound("sound", "keepMusic", Args(&group, 1));
+        page_music_.push_back(page->data.text("bgm"));
+        step_page_music();
     }
     // onInitialize(context), then the focus goes to the page's first widget when the script
     // gave it none. The function is called in the script's own call, so it can wait.
@@ -1105,6 +1108,23 @@ void Runtime::open_pages(std::vector<std::weak_ptr<LiveWidget>> pages, size_t at
     std::function<void()> then;
     if (at + 1 < pages.size()) then = [this, pages, at] { open_pages(pages, at + 1, false); };
     open_page(page, replace, std::move(then));
+}
+
+// The opened pages' music, in order, once no transition hides the page. The program's page start (mRootWindow::vf90 0x234D60) runs
+// onInitialize, then keepMusic, and only then lets the transition come in (0x24D328), so the music changes as the page
+// shows (recordings of the original's map and GT Auto: the old music goes on 0.6 to 1.3 s after the press).
+void Runtime::step_page_music() {
+    if (page_music_.empty() || page_hidden()) return;
+    for (const std::string& name : std::exchange(page_music_, {})) {
+        const Value group = Value::string(name);
+        sound("sound", "keepMusic", Args(&group, 1));
+    }
+}
+
+// A transition is covering the page, or has covered it and waits for the next one.
+bool Runtime::page_hidden() {
+    const int phase = transition_phase(vm_->attribute(render_context_, "transition"));
+    return phase == 0 || phase == 1;
 }
 
 void Runtime::close_page(const std::shared_ptr<LiveWidget>& page) {
@@ -1220,8 +1240,11 @@ void Runtime::set_pad(const Pad& pad) {
         }
 }
 
-// The context's event mask lets no event through at 0 (the photo map's drags).
+// The context's event mask lets no event through at 0 (the photo map's drags). None either while a transition hides the
+// page: the program's event thread is in startPage until the next page is built, and the keys queued meanwhile are thrown
+// away as that page goes up (0x22FBE0 -> 0x250B98).
 bool Runtime::keys_taken() {
+    if (page_hidden()) return false;
     const Value mask = vm_->attribute(render_context_, "event_mask");
     return !mask.is_number() || s32(mask.as_float()) != 0 || mask.as_float() != 0;
 }
@@ -1234,12 +1257,13 @@ bool Runtime::held() const {
     return top.task && top.task->state == script::Task::State::Waiting && !top.looping;
 }
 
-void Runtime::key(Key k, bool repeat) {
-    if (!keys_taken() || held()) return;
+bool Runtime::key(Key k, bool repeat) {
+    if (!keys_taken() || held()) return false;
     Event e;
     e.kind = Event::Kind::Key, e.key = k, e.repeat = repeat;
     events_.push_back(std::move(e));
     last_input_frame_ = frame_;
+    return true;
 }
 
 bool Runtime::take_key(Key k) {

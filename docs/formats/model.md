@@ -548,7 +548,11 @@ their added shape (an orange ring picture, unlit, no depth writes), whose streng
 The race's sponsor gives the glow per wheel (vf24, 0x3D75F0): **heat² x `Env0` +0x4C / `Env0`
 +0x38**, heat the simulation's wheel +0xA4 (0x3F3A28 read at the step's end: the brake's heat,
 0..1, physics.md); the environment reached as car +0x08 -> +0x04 -> +0x80 (the same chain
-reads +0xEA0 and +0x1794). Tsukuba: 0.2 / 2.0, so a disc at full heat adds its ring at 0.1.
+reads +0xEA0 and +0x1794). Tsukuba: 0.2 / 2.0, so a disc at full heat adds its ring at 0.1
+of the half-strength picture, a fifth of the finished one once the picture's scale multiplies it (course.md). The ring's
+brightest texels are (255, 217, 0), so the weight is applied before the multiply: a color doubled first would be cut to
+(255, 255, 0), half as strong and greener. The body's program draws the rotor and the caliper's back, then the ring, then the
+caliper's blended face, which covers the ring.
 Callback 15 + i goes on:
 
 5. rotate about x by the spin angle
