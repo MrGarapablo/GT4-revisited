@@ -107,20 +107,36 @@ TEST(course_proxy_filter_rules) {
     const std::vector<std::vector<u16>> slot8{{0, 3, 4}};
 
     const race::CourseProxyFilter f = race::CourseProxyFilter::build(info, all_nodes, slot2, slot8);
-    CHECK(f.dropped_unused == size_t(1)); // node 2 dropped
-    CHECK(f.conflict_pairs == size_t(2)); // (0, 1) and (1, 4) never co-occur and overlap >= 50%
+    CHECK(f.dropped_unused == size_t(1));  // node 2 dropped
+    CHECK(f.dropped_proxies == size_t(1)); // low-detail proxy 1 statically dropped
+    CHECK(f.conflict_pairs == size_t(2));  // (0, 1) and (1, 4) never co-occur and overlap >= 50%
 
     std::vector<u8> scratch;
     std::vector<u16> out;
-    // Near list {0, 4}: active nodes stay first in order, distant landmark 3 added, proxy 1 & unused 2 suppressed.
+    // Near list {0, 4}: active nodes stay first in order, distant landmark 3 added, proxy 1 & unused 2 omitted.
     f.select({0, 4}, scratch, out);
     CHECK((out == std::vector<u16>{0, 4, 3}));
 
-    // Far list {1, 3}: active nodes {1, 3} win (suppressing conflicting 0 and 4), unused 2 still omitted.
+    // Far list {1, 3}: even though active list names proxy 1, high-detail {0, 4} stay drawn (zero pop-in!).
     f.select({1, 3}, scratch, out);
-    CHECK((out == std::vector<u16>{1, 3}));
+    CHECK((out == std::vector<u16>{3, 0, 4}));
 
-    // Unrelated list {3}: neither 0 nor 1 is active; slot 8 / higher-detail node 0 wins over proxy 1, and 4 co-occurs with 0.
+    // Unrelated list {3}: same invariant set {3, 0, 4}.
     f.select({3}, scratch, out);
     CHECK((out == std::vector<u16>{3, 0, 4}));
+
+    // Animated node (not in static `all_nodes`) passes straight through from `active_list`.
+    f.select({1, 3, 99}, scratch, out);
+    CHECK((out == std::vector<u16>{3, 99, 0, 4}));
+
+    // Phase 2 ratio elimination without slot 8: a single 105-tri proxy overlapping a co-occurring
+    // 76-tri + 1990-tri pair is dropped (105/2066 = 0.051 < 76/105 = 0.724), keeping both pieces.
+    std::vector<race::ProxyNodeInfo> info2 = {
+        box(0, 100, 0, 20, 0, 40, 105),   // 0: coarse mega-proxy
+        box(0, 30, 0, 20, 0, 40, 76),     // 1: small co-occurring piece (fewer tris than proxy!)
+        box(20, 100, 0, 20, 0, 40, 1990), // 2: large co-occurring fence
+    };
+    const race::CourseProxyFilter f2 = race::CourseProxyFilter::build(info2, {0, 1, 2}, {{0}, {1, 2}}, {});
+    CHECK(f2.dropped_proxies == size_t(1));
+    CHECK((f2.kept_nodes == std::vector<u16>{1, 2}));
 }

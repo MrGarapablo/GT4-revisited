@@ -39,21 +39,26 @@ struct ProxyNodeInfo {
 };
 
 struct CourseProxyFilter {
-    std::vector<u16> ordered_pool;          // static nodes present in slot 2, preferred (slot 8 / higher detail) first
-    std::vector<std::vector<u16>> conflicts; // per node: mutually exclusive overlapping nodes
+    std::vector<u16> kept_nodes;      // static invariant max-detail non-conflicting set (slot 2 nodes, proxies removed)
+    std::vector<u8> suppressed_mask;  // 1 if static node was dropped (unused or low-detail proxy); animated nodes stay 0
     size_t dropped_unused = 0;
+    size_t dropped_proxies = 0;
     size_t conflict_pairs = 0;
 
-    // Builds the filter from per-node bounds (`info`), the unique slot 2 and slot 8 Vls0 lists,
-    // and the list of all static scenery node IDs. Two nodes conflict when both appear in slot 2,
-    // never co-occur in the same slot 2 list, and their AABB intersection covers >= 50% of the
-    // smaller box's volume.
+    // Builds a static, invariant max-detail node set from per-node bounds (`info`), unique
+    // slot 2 and slot 8 Vls0 lists, and all static scenery node IDs:
+    //  1. Drops nodes never referenced by any slot 2 list (unused alternate-layout / dead meshes).
+    //  2. Builds the conflict graph of pairs that never co-occur in slot 2 and overlap >= 50% of
+    //     the smaller box's volume.
+    //  3. Resolves every conflict statically once (preferring slot 8 nodes and higher total
+    //     detail over low-detail proxy shells) so the drawn node set never swaps or pops in
+    //     as the camera moves.
     static CourseProxyFilter build(std::vector<ProxyNodeInfo>& info, const std::vector<u16>& all_nodes,
                                    const std::vector<std::vector<u16>>& slot2_lists,
                                    const std::vector<std::vector<u16>>& slot8_lists);
 
-    // Emits `active_list` first (preserving local painter's order) followed by all non-conflicting
-    // nodes from `ordered_pool`.
+    // Emits `(active_list ∩ kept_nodes)` first (preserving local painter's order for nearby
+    // transparent scenery), followed by the remaining nodes of `kept_nodes`.
     void select(const std::vector<u16>& active_list, std::vector<u8>& scratch_state, std::vector<u16>& out) const;
 };
 

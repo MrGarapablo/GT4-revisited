@@ -334,10 +334,10 @@ CourseProxyFilter CourseProxyFilter::build(std::vector<ProxyNodeInfo>& info, con
                                            const std::vector<std::vector<u16>>& l8) {
     CourseProxyFilter f;
     const size_t N = info.size();
-    f.conflicts.assign(N, {});
+    f.suppressed_mask.assign(N, 0);
     if (N == 0) return f;
     if (l2.empty()) {
-        f.ordered_pool = all_nodes;
+        f.kept_nodes = all_nodes;
         return f;
     }
 
@@ -374,57 +374,95 @@ CourseProxyFilter CourseProxyFilter::build(std::vector<ProxyNodeInfo>& info, con
         return mv > 1e-3f ? box_vol(imn, imx) / mv : 0.0f;
     };
 
+    // Start with all static nodes referenced by slot 2 (drop unused alternate-layout / dead nodes).
+    std::vector<u8> alive(N, 0);
     for (u16 n : all_nodes) {
-        if (n < N && info[n].valid && info[n].lists2 > 0) f.ordered_pool.push_back(n);
+        if (n < N && info[n].valid && info[n].lists2 > 0) alive[n] = 1;
         else ++f.dropped_unused;
     }
-    // Prefer nodes present in Photo Mode (slot 8) over distant proxy shells omitted by slot 8,
-    // then higher triangle count when neither is in the active Vls0 list.
-    const bool has_s8 = !l8.empty();
-    std::stable_sort(f.ordered_pool.begin(), f.ordered_pool.end(), [&](u16 a, u16 b) {
-        if (has_s8 && (info[a].lists8 > 0) != (info[b].lists8 > 0)) return info[a].lists8 > 0;
-        if (info[a].tris != info[b].tris) return info[a].tris > info[b].tris;
-        return a < b;
-    });
 
+    // Build the mutual-exclusion overlap conflict graph.
+    std::vector<std::vector<u16>> conflicts(N);
     for (size_t i = 0; i < N; ++i) {
-        if (!info[i].valid || info[i].lists2 == 0) continue;
+        if (!alive[i]) continue;
         for (size_t j = i + 1; j < N; ++j) {
-            if (!info[j].valid || info[j].lists2 == 0) continue;
-            if (co[i * N + j]) continue;
+            if (!alive[j] || co[i * N + j]) continue;
             if (overlap_min(info[i], info[j]) >= 0.50f) {
-                f.conflicts[i].push_back(u16(j));
-                f.conflicts[j].push_back(u16(i));
+                conflicts[i].push_back(u16(j));
+                conflicts[j].push_back(u16(i));
                 ++f.conflict_pairs;
             }
         }
+    }
+
+    // Statically resolve conflicts into one invariant max-detail independent set so distant
+    // proxies never swap/pop when the camera moves:
+    //  Phase 1: whenever a slot-8 node conflicts with a non-slot-8 node, drop the non-slot-8 node.
+    const bool has_s8 = !l8.empty();
+    if (has_s8) {
+        for (size_t i = 0; i < N; ++i) {
+            if (!alive[i] || info[i].lists8 > 0) continue;
+            for (u16 c : conflicts[i]) {
+                if (alive[c] && info[c].lists8 > 0) {
+                    alive[i] = 0;
+                    ++f.dropped_proxies;
+                    break;
+                }
+            }
+        }
+    }
+    //  Phase 2: while any conflict edge remains among alive nodes, iteratively eliminate the
+    //  weakest proxy (lowest ratio of its own triangles to the total triangles of its alive
+    //  conflicting neighbors). A 105-tri proxy conflicting with 7 high-detail nodes totaling
+    //  7,814 tris scores 0.013 and is dropped before any of the high-detail nodes.
+    for (;;) {
+        int worst = -1;
+        double worst_ratio = 1e30;
+        u32 worst_tris = 0;
+        for (size_t i = 0; i < N; ++i) {
+            if (!alive[i] || conflicts[i].empty()) continue;
+            double neighbor_tris = 0;
+            for (u16 c : conflicts[i])
+                if (alive[c]) neighbor_tris += std::max<u32>(info[c].tris, 1);
+            if (neighbor_tris <= 0) continue;
+            const double ratio = double(std::max<u32>(info[i].tris, 1)) / neighbor_tris;
+            if (worst < 0 || ratio < worst_ratio - 1e-12 || (std::fabs(ratio - worst_ratio) <= 1e-12 && info[i].tris < worst_tris)) {
+                worst = int(i);
+                worst_ratio = ratio;
+                worst_tris = info[i].tris;
+            }
+        }
+        if (worst < 0) break;
+        alive[size_t(worst)] = 0;
+        ++f.dropped_proxies;
+    }
+
+    for (u16 n : all_nodes) {
+        if (n < N && alive[n]) f.kept_nodes.push_back(n);
+        else if (n < N) f.suppressed_mask[n] = 1;
     }
     return f;
 }
 
 void CourseProxyFilter::select(const std::vector<u16>& active_list, std::vector<u8>& state, std::vector<u16>& out) const {
     out.clear();
-    out.reserve(active_list.size() + ordered_pool.size());
-    size_t cap = conflicts.size();
+    out.reserve(kept_nodes.size() + active_list.size());
+    size_t cap = suppressed_mask.size();
     for (u16 n : active_list) cap = std::max(cap, size_t(n) + 1);
-    for (u16 n : ordered_pool) cap = std::max(cap, size_t(n) + 1);
-    state.assign(cap, 0); // 0 = unseen, 1 = drawn, 2 = suppressed
-    auto mark_conflicts = [&](u16 n) {
-        if (n >= conflicts.size()) return;
-        for (u16 c : conflicts[n])
-            if (c < state.size() && state[c] == 0) state[c] = 2;
-    };
+    for (u16 n : kept_nodes) cap = std::max(cap, size_t(n) + 1);
+    state.assign(cap, 0);
+    // Emit active Vls0 nodes (keeping animated nodes and non-suppressed static nodes) first,
+    // preserving exact local painter's order for nearby transparent scenery.
     for (u16 n : active_list) {
-        if (state[n] == 1) continue;
+        if (state[n]) continue;
+        if (n < suppressed_mask.size() && suppressed_mask[n]) continue;
         state[n] = 1;
         out.push_back(n);
-        mark_conflicts(n);
     }
-    for (u16 n : ordered_pool) {
-        if (state[n] != 0) continue;
+    for (u16 n : kept_nodes) {
+        if (state[n]) continue;
         state[n] = 1;
         out.push_back(n);
-        mark_conflicts(n);
     }
 }
 
@@ -461,8 +499,8 @@ void CourseScene::build_proxy_table() const {
     const auto l2 = read_vls_lists(course::kSlotWorldVis);
     const auto l8 = read_vls_lists(course::kSlotPhotoVis);
     proxy_filter_ = CourseProxyFilter::build(proxy_info_, all_scenery_nodes_, l2, l8);
-    LOG_INFO("Draw distance proxy filter: %zu static nodes kept, %zu never-in-Vls0 dropped, %zu mutually-exclusive overlapping pairs",
-             proxy_filter_.ordered_pool.size(), proxy_filter_.dropped_unused, proxy_filter_.conflict_pairs);
+    LOG_INFO("Draw distance proxy filter: %zu static nodes kept, %zu never-in-Vls0 dropped, %zu proxies suppressed (%zu conflict pairs)",
+             proxy_filter_.kept_nodes.size(), proxy_filter_.dropped_unused, proxy_filter_.dropped_proxies, proxy_filter_.conflict_pairs);
 }
 
 const std::vector<u16>* CourseScene::all_nodes_ordered(const render::Vec3& eye, View base_view) const {
