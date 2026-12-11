@@ -338,7 +338,7 @@ sphere map. The race's map is 128 x 256 pixels (race + 0xE330 = 256 from the rac
 exposure, 0x3338A8, back to 256 after it, 0x33393C) of 32-bit color (its frame's format 0): GT4 keeps no 5-bit steps in it. Here the
 engine's cube (128 pixels a face, `env_gt3_lookup`), without `quantize_rgb5`; near the map's middle (what a body facing the camera
 shows) a 128-pixel face holds about as many pixels a degree as the original's map up and down (1.1 against 1.2), twice as many across.
-That is at the original's 448 lines. With Reflection quality High (`[video] reflections`; Original: 128, a photo's 256) the face is 128 (a photo's exposure 256) times the race view's 3D picture lines over the
+That is at the original's 448 lines. With Reflection quality High (`[video] reflections`; Original, the default: 128, a photo's 256) the face is 128 (a photo's exposure 256) times the race view's 3D picture lines over the
 original's view's (448; a stacked split half's 224), in steps of 32 pixels, 64 to 1,024 a face on a computer and 512 on a phone or tablet (a photo's too),
 so the map holds as many pixels against the view as the original's against its frame (about 320 at 1080 lines). A new size only
 once the wanted one is three quarters of a step from the size there (the dynamic 3D scale moves in small steps). A larger
