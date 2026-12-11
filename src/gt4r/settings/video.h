@@ -23,12 +23,8 @@
 //   gpu = auto               ; auto | gles | gles_driver | off (the 2D pages only); taken at the start
 //   loading_page = quick     ; quick | original: the pages between menu projects and before a race
 //   texture_packs = on       ; off: the game's own textures
-//   car_detail = full        ; original: the game's | high: more than that while the frame rate holds | full: every car's nearest model
-//                            ; (phones and tablets: high)
+//   car_detail = original    ; original: the game's | high: more than that while the frame rate holds | full: every car's nearest model
 //   generate_mod_lods = off  ; on: auto-generate LOD 1/2 for single-LOD high-poly .glb mod cars when car_detail is original or high
-//   reflections = high       ; high: the road's and the cars' reflection pictures at the 3D resolution, the cars' to 600 m,
-//                            ; the cars' cube blurred to half the original's softness (View3D::render_env_cube)
-//                            ; | original: the game's sizes, the cars' to 200 m
 //   showroom_wheels = on     ; on: cars up close in races get the car menus' rims and tires (phones and tablets: off)
 
 #include "platform/aspect.h"
@@ -63,11 +59,7 @@ struct Video {
     // Race cars' nearest wheels and tires are their showroom models' (race::CarVisual::Options::showroom_car), read as a race
     // loads; off: the race models' (a picture on a disc for the rim).
     bool showroom_wheels = !gt3r::platform::is_mobile();
-    // Reflection quality: the road's reflection picture and the cars' reflection cube at the 3D picture's resolution (their sizes
-    // against the view as the original's against its frame; gt3r::race::wet_road_size), or at the game's own sizes. (Taken at
-    // each picture.)
-    bool sharp_reflections = !gt3r::platform::is_mobile(); // (High on computers, Original on phones and tablets)
-    CarDetail car_detail = gt3r::render::default_car_detail(gt3r::platform::is_mobile()); // (taken at each picture)
+    CarDetail car_detail = CarDetail::Original; // (taken at each picture)
     bool generate_mod_lods = false; // (auto-generate LOD 1/2 for single-LOD high-poly .glb mod cars; taken as a race loads)
     int msaa = gt3r::platform::default_msaa(gt3r::platform::is_mobile()), anisotropy = 4;
     std::optional<float> render_scale; // none: automatic
