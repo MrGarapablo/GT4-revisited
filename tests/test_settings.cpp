@@ -11,6 +11,7 @@
 #include "gt4r/app/game_area.h"
 #include "gt4r/app/menu_image_key.h"
 #include "gt4r/app/picture_shape.h"
+#include "gt4r/menu/picture_place.h"
 #include "gt4r/app/loading_timing.h"
 #include "gt4r/disc/disc.h"
 #include "gt4r/formats/model/car_model.h"
@@ -115,6 +116,33 @@ TEST(settings_mod_squeezed_for_16_9) {
         shape::widen(shape::factor_of(k, g.w), g);
         CHECK(std::fabs(g.x - 140) < 1e-4f && std::fabs(g.w - 20) < 1e-4f);
     }
+}
+
+// A pack's icon drawn narrow off its middle (the credits icon: its right edge kept beside the digits), drawn wider, lies on the
+// disc's; art already in the disc's place, and art of another shape, stay.
+TEST(settings_pack_icon_place) {
+    const auto picture = [](u32 w, u32 h, u32 x0, u32 y0, u32 x1, u32 y1) {
+        gt3r::Tex1::Image img;
+        img.width = w, img.height = h, img.original_width = img.original_height = 22;
+        img.rgba.assign(size_t(w) * h, 0); // (clear around the art)
+        for (u32 y = y0; y < y1; ++y)
+            for (u32 x = x0; x < x1; ++x) img.rgba[size_t(y) * w + x] = 0xFF00C0F0u;
+        return img;
+    };
+    const float f = 4.0f / 3.0f;
+    const gt3r::Tex1::Image disc = picture(22, 22, 0, 0, 20, 20), pack = picture(176, 132, 56, 12, 176, 132);
+    CHECK_EQ(shape::squeeze_of(pack), f);
+    const auto place = menu::PicturePlace::of(pack, disc);
+    CHECK(place.has_value());
+    const auto move = place->move(f);
+    SDL_FRect r{100 + move * 22, 50, 22, 22};
+    shape::widen(f, r);
+    CHECK(std::fabs(r.x + r.w * (56 + 176) / 352.0f - 110) < 1e-3f); // (the art's middle on the disc's)
+    const auto same = menu::PicturePlace::of(picture(176, 132, 44, 36, 132, 96), picture(22, 22, 4, 6, 18, 16))->move(f);
+    CHECK_EQ(same, 0.0f);
+    const auto other = menu::PicturePlace::of(picture(176, 132, 150, 12, 176, 132), disc)->move(f);
+    CHECK_EQ(other, 0.0f);
+    CHECK(!menu::PicturePlace::of(gt3r::Tex1::Image{}, disc));
 }
 
 TEST(settings_video_round_trip) {

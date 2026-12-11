@@ -22,6 +22,7 @@
 #include "gt4r/menu/font.h"
 #include "gt4r/menu/game.h"
 #include "gt4r/menu/project.h"
+#include "gt4r/menu/picture_place.h"
 #include "gt4r/menu/pointer.h"
 #include "gt4r/menu/runtime.h"
 #include "gt4r/menu/text_layout.h"
@@ -305,7 +306,7 @@ private:
     // of corners whole (0x49A150: 255 makes it twice as bright, up to white).
     // `uv`: the picture's coordinates of the four corners clockwise from the top left (mImageFace's `texcoord`); none: the
     // whole picture. `held`: the picture itself; else `path`'s of the page, or with `from_disk` of the disc.
-    void image(const std::string& path, const Rect& at, const std::vector<Rgba>& colors, float opacity, bool add, const SDL_FPoint* uv = nullptr,
+    void image(const std::string& path, Rect at, const std::vector<Rgba>& colors, float opacity, bool add, const SDL_FPoint* uv = nullptr,
                bool from_disk = false, const gt3r::Tex1::Image* held = nullptr, float base_w = -1.0f, bool widen = true) {
         const gt3r::Tex1::Image* img = held ? held : path.empty() ? nullptr : from_disk ? disk_image(path) : pack_image(path);
         SDL_Texture* t = texture(img, path);
@@ -318,6 +319,12 @@ private:
         // Convert un-animated page width (640-wide canvas) to 480-wide UI units so widening never depends on
         // offscreen target pixel scale (transitions, car fades) or zoom/bounce animation.
         const float layout_w = (base_w >= 0 ? base_w : at.w) * (shape::kPageWidth / 640.0f);
+        // (A pack's icon drawn wider: its art on the disc's, not only its middle.)
+        if (const float f = widen && !uv ? shape::factor(t, at.w, layout_w) : 1.0f; f != 1.0f) {
+            const auto disk = disk_places_.find(img);
+            if (const menu::PicturePlace* place = disk != disk_places_.end() ? &disk->second : project_ ? project_->place(img) : nullptr)
+                at.x += place->move(f) * at.w;
+        }
         if (m_.identity() && !uv && !corners && at.w >= 0 && at.h >= 0) {
             SDL_SetTextureColorMod(t, tint.r, tint.g, tint.b);
             SDL_SetTextureAlphaMod(t, u8(std::clamp(tint.a * opacity, 0.0f, 255.0f)));
@@ -400,7 +407,9 @@ private:
                     if (auto replacement = gt3r::texture_pack::pcsx2_ui_picture(set, gs, 0)) {
                         if (!fonts_.count("hn_14"))
                             for (u32& c : replacement->rgba) c = (c & 0x00ffffffu) | ((c >> 24) * 63 / 128) << 24;
+                        const std::optional<menu::PicturePlace> place = menu::PicturePlace::of_icon(*replacement, set, gs);
                         slot = std::make_unique<gt3r::Tex1::Image>(std::move(*replacement));
+                        if (place) disk_places_.emplace(slot.get(), *place);
                     } else {
                         if (!fonts_.count("hn_14")) set.upload(menu::Project::face_alpha(set, *data), gs);
                         slot = std::make_unique<gt3r::Tex1::Image>(set.decode(gs, 0));
@@ -1103,6 +1112,7 @@ private:
     };
     std::map<const LiveWidget*, Clock> clocks_;
     std::map<std::string, std::unique_ptr<gt3r::Tex1::Image>> disk_images_;
+    std::unordered_map<const gt3r::Tex1::Image*, menu::PicturePlace> disk_places_; // of the texture packs' among them
     std::set<std::string> tried_;
     std::string page_;
 };
