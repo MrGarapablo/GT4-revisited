@@ -116,6 +116,9 @@ public:
         // C0 >= 0: the draw's factors written on those passes instead (a race: the course's Env0 +0x34 and
         // +0x34 x +0x30, 0x397CE0), for a draw whose own factors stay C0 = 1, C1 = 0.
         float reflection_c0 = -1, reflection_c1 = 0;
+        // The reflection passes weighted by the frame alpha, as the GS's ALPHA 0x58 reads it (gtm1::Options::frame_alpha_reflection):
+        // per pixel, where the GPU context has a stencil (render::GpuContext::stencil()), which the renderer needs for it.
+        bool frame_alpha = false;
         bool driver = false; // draw the driver
         // A Gran Turismo 3 car file's brake parts (Prologue's cars): the disc's race/brake.bin. Empty: none drawn.
         ByteSpan brake_parts;
@@ -226,7 +229,8 @@ public:
     // `motion`: this car's moving parts (null: at rest, as a still draw).
     void add_items(std::vector<render::DrawItem>& items, const CarState& s, const render::Vec3& eye, float step = 1.0f / 60,
                    const LodView* view = nullptr, bool wheels = true, const Motion* motion = nullptr) const;
-    // A wheel away from the car: in a hub's frame, made as a left one (its outer face at -x).
+    // A wheel away from the car (the pit crew's): in a hub's frame, made as a left one (its outer face at -x); the showroom
+    // wheel where the car has one (Options::showroom_car), else the race wheel's nearest level.
     void add_loose_wheel(std::vector<render::DrawItem>& items, int wheel, const render::Mat4& hub) const;
     // The shadow under the car: after the course, before any car.
     // The car mirrored in the road under it (a wet road's reflection, the course's flag): the plane

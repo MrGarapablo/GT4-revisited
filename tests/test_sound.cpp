@@ -570,6 +570,48 @@ TEST(sound_driver_voice_records) {
     s.driver().stop_all();
 }
 
+// The voice limit: 46 records as on the console unless raised. One whose voice ended since the last step is still handed out,
+// so a key-on with all 46 out cuts another; a raised limit has room; lowered again, what sounds makes way.
+TEST(sound_driver_voice_limit) {
+    const auto voice = [](bool loop) {
+        Bytes d;
+        for (int i = 0; i < 2; ++i) {
+            d.push_back(0), d.push_back(i == 0 ? (loop ? 6 : 1) : 3);
+            d.insert(d.end(), 14, 0x11);
+        }
+        gt3r::VoiceParams p;
+        p.data = std::make_shared<const Bytes>(std::move(d));
+        return p;
+    };
+    const gt3r::VoiceParams held = voice(true), brief = voice(false);
+    std::vector<s16> out(2 * 400);
+    const auto run = [&](int limit) { // 45 held and one that ends, then one more: how many of the held are cut
+        gt3r::VoiceMixer mixer;
+        mixer.set_voice_limit(limit);
+        audio::SoundDriver driver(mixer);
+        std::vector<gt3r::VoiceId> ids;
+        for (int i = 0; i < 45; ++i) ids.push_back(driver.key_layer(held, 1000 + i));
+        const gt3r::VoiceId last = driver.key_layer(brief, 5000);
+        mixer.mix(out.data(), 400);
+        CHECK(!mixer.playing(last) && mixer.active_voices() == 45);
+        CHECK(mixer.playing(driver.key_layer(held, 2000)));
+        return std::count_if(ids.begin(), ids.end(), [&](gt3r::VoiceId id) { return !mixer.playing(id); });
+    };
+    CHECK(run(gt3r::VoiceMixer::kVoices) == 1);
+    CHECK(run(64) == 0);
+
+    gt3r::VoiceMixer mixer;
+    mixer.set_voice_limit(128);
+    audio::SoundDriver driver(mixer);
+    std::vector<gt3r::VoiceId> ids;
+    for (int i = 0; i < 100; ++i) ids.push_back(driver.key_layer(held, 1000 + i));
+    CHECK(mixer.active_voices() == 100);
+    mixer.set_voice_limit(gt3r::VoiceMixer::kVoices);
+    CHECK(mixer.active_voices() == 100); // (nothing is cut until the next key-on)
+    CHECK(mixer.playing(driver.key_layer(held, 5000)));
+    CHECK(mixer.active_voices() == 46 && !mixer.playing(ids[0]) && mixer.playing(ids[99]));
+}
+
 // --- on the discs ---------------------------------------------------------------------------
 
 TEST(sound_files_on_disc) {
