@@ -283,7 +283,7 @@ TEST(drawn_car_brake_caliper_over_glow) {
     race::add_brake_items(items, brake, glow, 0.75f, frame, 0);
     CHECK(items.size() == 2);
     if (items.size() == 2) {
-        CHECK(items[0].model == glow && items[0].in_order && !items[0].in_order_join && std::fabs(items[0].alpha - 0.75f) < 1e-6f);
+        CHECK(items[0].model == glow && items[0].in_order && !items[0].in_order_join && std::fabs(items[0].alpha * float(items[0].pre_fix) / 128.0f - 0.75f) < 1e-6f);
         CHECK(items[1].model == brake && items[1].in_order && items[1].in_order_join && items[1].alpha == 1.0f);
     }
 

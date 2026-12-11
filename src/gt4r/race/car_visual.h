@@ -14,6 +14,7 @@
 #include "gt4r/race/exhaust_flames.h"
 #include "gt4r/race/driver_figure.h"
 #include "gt4r/race/mod_car_body.h"
+#include "gt4r/race/picture_scale.h"
 #include "gt4r/race/reflection_streaks.h"
 #include "gt4r/race/simulation.h"
 #include "race/hood_camera.h"
@@ -74,7 +75,7 @@ inline void add_brake_items(std::vector<render::DrawItem>& items, const render::
     const bool have_glow = glow_alpha > 0 && glow != nullptr;
     if (have_glow) {
         render::DrawItem it{glow, frame, lod};
-        it.alpha = glow_alpha;
+        add_before_multiply(it, glow_alpha);
         it.in_order = true;
         items.push_back(it);
     }
