@@ -53,8 +53,10 @@ public:
     // The models drawn after the cars (slot 17), all of them.
     void add_after_items(std::vector<render::DrawItem>& items) const;
     // The cars' reflection picture: its sky (slot 23) turned by `sky_rotation`, then slot 5 by
-    // slot 6's list for `eye`. False when the course has neither.
-    bool add_env_items(std::vector<render::DrawItem>& items, const render::Vec3& eye, const render::Mat4& sky_rotation) const;
+    // slot 6's list for `eye`. `fade`: stepped towards that list by `dt` seconds, the models coming or going blended by their
+    // weight (null: the list as it is). False when the course has neither.
+    bool add_env_items(std::vector<render::DrawItem>& items, const render::Vec3& eye, const render::Mat4& sky_rotation,
+                       gt3r::race::SceneryFade* fade = nullptr, float dt = 0) const;
 
     // The course's animated models (flags, people who step back from the road): the start of a
     // race, a step of it, and once per drawn frame their shapes as they are now (with the colors below).
