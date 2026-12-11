@@ -57,6 +57,14 @@ inline float factor_of(float s, float width) {
     if (s == 1.0f || (std::isnan(g_anchor) && std::fabs(width) * 3 >= kPageWidth)) return 1.0f;
     return s;
 }
+// Whether a picture of width `w` at `x` stays inside its parent `[parent_x, parent_x + parent_w]` when widened by `s`
+// about its middle. Menu boxes, overlays, tiles and tight-fitted icons (ticket stubs, A/B-spec overlays, trophy slots,
+// header Cr. icon) stay at their layout box instead of spilling over adjacent elements or parent borders.
+inline bool fits_parent(float x, float w, float parent_x, float parent_w, float s = 4.0f / 3.0f) {
+    if (w <= 0 || parent_w <= 0 || s <= 1.0f) return true;
+    const float pad = w * (s - 1.0f) * 0.5f;
+    return x - pad >= parent_x - 0.5f && x + w + pad <= parent_x + parent_w + 0.5f;
+}
 // `layout_width`: the picture's un-animated width in 480-wide page units (< 0: use the drawn width).
 // Menu pages drawn into a screen-pixel target (transitions, car fades) or scaled by an actor pass their
 // page-space width so icons never flip between widened and narrow as the target scale or zoom changes.

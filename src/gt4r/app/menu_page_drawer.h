@@ -214,7 +214,7 @@ public:
         for (const Over& o : over) {
             set_clip(whole);
             m_ = o.m;
-            widget(*o.live, o.parent, o.opacity, whole, o.state);
+            widget(*o.live, o.parent, o.opacity, whole, o.state, o.layout_parent);
         }
         SDL_SetRenderClipRect(r_, nullptr);
     }
@@ -912,14 +912,19 @@ private:
     }
 
     // A face is drawn in its parent's state, any other widget in its own (0x231508), shown by its condition (0x265DC8).
-    void widget(const LiveWidget& live, const Rect& parent, float opacity, const Rect& clip, int parent_state) {
+    void widget(const LiveWidget& live, const Rect& parent, float opacity, const Rect& clip, int parent_state,
+                std::optional<Rect> layout_parent = std::nullopt) {
         const Widget& w = live.data;
         const int state = menu::drawn_state(live, parent_state) | forced_;
         if (w.has("visible") && w.number("visible") == 0) return;
         if (!menu::state_shows(state, int(w.number("visible_condition")), int(w.number("visible_compare")))) return;
+        const Rect lp = layout_parent.value_or(parent);
         Rect at = parent;
-        if (const std::optional<Rect> g = w.rect("geometry")) at = {parent.x + g->x, parent.y + g->y, g->w, g->h};
-        const Rect base_at = at;
+        Rect base_at = lp;
+        if (const std::optional<Rect> g = w.rect("geometry")) {
+            at = {parent.x + g->x, parent.y + g->y, g->w, g->h};
+            base_at = {lp.x + g->x, lp.y + g->y, g->w, g->h};
+        }
         opacity *= std::clamp(w.number("opacity", 1), 0.0f, 1.0f);
         if (opacity <= 0) return;
         // A widget made larger (a move actor's, a list's chosen row) grows about its middle.
@@ -985,7 +990,8 @@ private:
                 fill({640, at.y, beside, at.h}, black, face, false);
                 set_clip(clip);
             }
-            image(w.text("image_path"), at, colors, face, add, has_uv ? uv : nullptr, w.number("from_disk") != 0, chunk, base_at.w);
+            const bool widen = t == "ImageFace" && shape::fits_parent(base_at.x, base_at.w, lp.x, lp.w);
+            image(w.text("image_path"), at, colors, face, add, has_uv ? uv : nullptr, w.number("from_disk") != 0, chunk, base_at.w, widen);
         }
         else if (t == "FrameImageFace") frame(w, at, colors, face, add);
         else if (t == "ToolTipFace" && w.number("detached") == 0 && w.text("value").empty() && w.text("text").empty() && !w.has("key")) {
@@ -1032,10 +1038,10 @@ private:
         const bool open_menu = t == "OptionMenu" && w.number("is_popuped") != 0;
         for (const auto& c : live.children) {
             if (open_menu && c->name == "popup") {
-                over_.push_back({c.get(), at, opacity, state, m_});
+                over_.push_back({c.get(), at, base_at, opacity, state, m_});
                 continue;
             }
-            widget(*c, at, opacity, inner, state);
+            widget(*c, at, opacity, inner, state, base_at);
         }
         if (clips) set_clip(clip);
     }
@@ -1043,6 +1049,7 @@ private:
     struct Over {
         const LiveWidget* live;
         Rect parent;
+        Rect layout_parent;
         float opacity;
         int state;
         Affine m;
