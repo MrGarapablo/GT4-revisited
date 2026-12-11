@@ -31,7 +31,9 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 
 namespace gt4r::db {
 class SpecDb;
@@ -153,25 +155,28 @@ struct SoundListener {
 // The driving camera of a car: at the car, along its axes.
 SoundListener listener_at(const race::CarState& car, SoundListener::Kind kind);
 
-// The camera's velocity (m/s) from consecutive 60 Hz eye positions (fn_00398B70 0x398D18..0x398DC4):
-// stationary TV/trackside cameras yield zero velocity (full Doppler), moving/following cameras yield
-// their actual velocity, and camera cuts yield zero rather than a single-step spike.
+// The camera's velocity (m/s): its eye less its eye a step ago (0x398D54..0x398DB0), so a camera standing beside the
+// course hears a passing car's full Doppler and one riding on a car its own car's none. Nothing at a cut, where the two
+// eyes are of two cameras: the first step, `cut`, another `view` than the last step's (what the caller tells its cameras
+// apart by) or a jump no camera makes in a step.
 struct CameraVelocity {
-    race::Vec3 last_eye{};
-    bool valid = false;
+    using View = std::array<int, 8>;
 
-    void reset() { valid = false; }
-    race::Vec3 step(const race::Vec3& eye, bool cut = false) {
-        if (!valid || cut) {
-            last_eye = eye;
-            valid = true;
-            return {};
-        }
-        const race::Vec3 d{eye.x - last_eye.x, eye.y - last_eye.y, eye.z - last_eye.z};
-        last_eye = eye;
-        if (d.x * d.x + d.y * d.y + d.z * d.z > 100.0f) return {}; // > 10 m in 1/60 s: camera cut
-        return {d.x * 60.0f, d.y * 60.0f, d.z * 60.0f};
+    void reset() { last_.reset(); }
+    std::optional<race::Vec3> step(const race::Vec3& eye, const View& view, bool cut = false) {
+        const std::optional<Step> was = std::exchange(last_, Step{eye, view});
+        if (!was || cut || was->view != view) return std::nullopt;
+        const race::Vec3 d{eye.x - was->eye.x, eye.y - was->eye.y, eye.z - was->eye.z};
+        if (d.x * d.x + d.y * d.y + d.z * d.z > 100.0f) return std::nullopt; // (10 m)
+        return race::Vec3{d.x * 60.0f, d.y * 60.0f, d.z * 60.0f};
     }
+
+private:
+    struct Step {
+        race::Vec3 eye;
+        View view;
+    };
+    std::optional<Step> last_;
 };
 
 // What every car of a race shares.

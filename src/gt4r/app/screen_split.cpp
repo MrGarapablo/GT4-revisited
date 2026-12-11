@@ -586,9 +586,11 @@ private:
             l.right = {m[0], m[4], m[8]}, l.up = {m[1], m[5], m[9]}, l.forward = {-m[2], -m[6], -m[10]};
             const bool own = !half_[i].start_camera.active() && !replaying_;
             const bool chase = half_[i].mount == race::DriveCamera::kChase || (custom(i) && custom(i)->mount == gt3r::race::CustomCamera::Mount::Follow);
-            const bool cut = !half_[i].heard_vel.valid || half_[i].cut;
-            const race::Vec3 cam_vel = half_[i].heard_vel.step(l.position, half_[i].cut);
-            l.velocity = own && cut ? cars[i].velocity : cam_vel;
+            // (the camera's own velocity; at a cut the car's it rides on, none beside the course)
+            Half& h = half_[i];
+            const bool opening = h.start_camera.active(), course = replaying_ && h.tv_valid;
+            const std::optional<race::Vec3> velocity = h.heard_vel.step(l.position, {opening, course, h.mount, h.look_back}, h.cut);
+            l.velocity = velocity ? *velocity : opening || course ? race::Vec3{} : cars[i].velocity;
             l.kind = pose.heard_in_car ? audio::SoundListener::Kind::InCar : own && chase ? audio::SoundListener::Kind::Chase : audio::SoundListener::Kind::Other;
             at.push_back(l);
         }

@@ -113,26 +113,26 @@ TEST(sound_race_options_from_record) {
     CHECK(audio::race_sound_options(o).mode == audio::OutputMode::Mono);
 }
 
-// Camera velocity from consecutive eye positions (fn_00398B70 0x398D18): stationary TV cameras
-// yield zero velocity (full Doppler for passing cars), moving cameras track their real speed,
-// and cuts yield zero without a single-step pitch spike.
+// The camera's velocity from its eyes a step apart (0x398D54): none for one standing beside the course, its own for one
+// that moves, and nothing at a cut, another view or another camera's place, where a step's distance would be heard as speed.
 TEST(sound_race_camera_velocity) {
     audio::CameraVelocity v;
-    race::Vec3 u = v.step({10, 2, 0});
-    CHECK(u.x == 0 && u.y == 0 && u.z == 0);
-    // Stationary trackside camera (replay / B-Spec TV view): zero velocity -> full Doppler.
-    u = v.step({10, 2, 0});
-    CHECK(u.x == 0 && u.y == 0 && u.z == 0);
-    // Moving dolly/chase camera at 30 m/s along +z (0.5 m per 1/60 s step).
-    u = v.step({10, 2, 0.5f});
-    CHECK(near(u.x, 0, 1e-4) && near(u.y, 0, 1e-4) && near(u.z, 30.0, 1e-3));
-    // Camera cut (either > 10 m jump in one step or flagged): zero velocity, no spike.
-    u = v.step({100, 5, 200});
-    CHECK(u.x == 0 && u.y == 0 && u.z == 0);
-    u = v.step({100, 5, 200.25f}, true);
-    CHECK(u.x == 0 && u.y == 0 && u.z == 0);
-    u = v.step({100, 5, 200.5f});
-    CHECK(near(u.z, 15.0, 1e-3));
+    const audio::CameraVelocity::View chase{0, 1}, bumper{0, 2};
+    CHECK(!v.step({10, 2, 0}, chase));
+    std::optional<race::Vec3> u = v.step({10, 2, 0}, chase);
+    CHECK(u && u->x == 0 && u->y == 0 && u->z == 0);
+    u = v.step({10, 2, 0.5f}, chase); // 0.5 m in 1/60 s
+    CHECK(u && near(u->x, 0, 1e-4) && near(u->y, 0, 1e-4) && near(u->z, 30.0, 1e-3));
+    // The view changed while driving: the eye 5 m on, under the jump's limit.
+    CHECK(!v.step({10, 2, 5.5f}, bumper));
+    u = v.step({10, 2, 6.0f}, bumper);
+    CHECK(u && near(u->z, 30.0, 1e-3));
+    CHECK(!v.step({100, 5, 200}, bumper)); // a jump
+    CHECK(!v.step({100, 5, 200.25f}, bumper, true)); // a cut
+    u = v.step({100, 5, 200.5f}, bumper);
+    CHECK(u && near(u->z, 15.0, 1e-3));
+    v.reset();
+    CHECK(!v.step({100, 5, 200.5f}, bumper));
 }
 
 // The seam's contacts as the program records them (0x350328), and a landing.
