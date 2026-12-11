@@ -2495,6 +2495,7 @@ public:
                  int(world_->wears_tires()), double(world_->fuel(0)), double(world_->tank(0)), setup_.race.c_str());
     }
     bool demonstrating() const { return demo_run_.has_value() || live_demo_; }
+    bool playing_recording() const { return demo_run_.has_value(); } // (a recorded run: a demonstration's, a recorded race's)
     // The time trial's and free run's Demonstration (their sequences' command 4: race mode 4): the player's car alone, driven by the
     // computer and shown under the replay's cameras and display, no ghost; Start ends it.
     void begin_demonstration() {
@@ -5299,7 +5300,9 @@ private:
     };
 
     bool update_pit_menu(App& app, const MenuInput& m, double dt) {
-        if (!race_ || race_->replaying() || quick_ || results_shown()) return pit_open_ = false;
+        // (No menu while a replay or a recorded race plays: a replay's race has no pit menu object, RaceArcade::vf38 0x3870E8 in
+        // modes 2 and 3; the recording's own choice is taken.)
+        if (!race_ || race_->replaying() || race_->playing_recording() || quick_ || results_shown()) return pit_open_ = false;
         RaceWorld& world = race_->world();
         if (const std::optional<RaceWorld::PitOffer> offer = world.pit_offer(0)) open_pit_menu(app, *offer);
         if (!pit_open_) return false;

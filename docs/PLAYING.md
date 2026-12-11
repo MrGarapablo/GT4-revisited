@@ -197,8 +197,7 @@ dynamic_resolution = off ; on | off
 menu_models = screen     ; screen (at the 3D resolution) | console (640x448)
 gpu = auto               ; auto | gles | gles_driver | off
 texture_packs = on       ; on | off
-car_detail = full        ; full | high | original (phones and tablets: high)
-reflections = high       ; high (the road's and the cars' reflections at the 3D resolution, the cars' to 600 m) | original (phones and tablets: original)
+car_detail = original    ; original (the game's own rule) | high (more while the frame rate holds) | full (every car's nearest model)
 showroom_wheels = on     ; on | off (phones and tablets: off)
 heat_haze = off          ; on | off (replays, as the three below)
 replay_vignette = on     ; on | off
@@ -494,6 +493,10 @@ Gran Turismo 4: Prologue has no such race. Leaving the lobby goes back to where 
 5. The race goes on for nobody's pause: Start opens a window to leave it. The names stand over the cars, the map has the
    players' letters, the list at the right the order. A player whose connection goes leaves the race; the others race on.
 6. After the results everyone is back in the lobby for another race.
+
+A link such as `gt4r://join/ABCD-2345` (opened from a browser, a chat or a web page) joins that session as *Join with a
+code* does, starting the game when it is not running; `?server=relay.example.org:7650` after it joins through that relay
+server, and when it is not your own the game shows its name and asks first. The game registers the link for you each time it starts on Windows, Linux and macOS.
 
 Copies of two versions of the game may not meet: the page says which must be updated. The lobby's choices are kept in
 `config.ini`:

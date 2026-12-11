@@ -84,9 +84,6 @@ using RVec = render::Vec3;
 
 constexpr float kStep = 1.0f / 60;
 constexpr float kPi = 3.14159265f;
-// The most pixels a face of the cars' reflection cube has at the 3D picture's resolution: 1024 on a computer, 512 on a phone
-// or tablet (a photo's too).
-int env_cube_max() { return gt3r::platform::is_mobile() ? 512 : 1024; }
 
 // A car being made for the race: what it is made from, and its shapes once decoded.
 struct CarJob {
@@ -193,10 +190,9 @@ struct RaceWorld::Impl {
     // What each of the screen's views keeps from picture to picture: the race's one view, or a split screen's two.
     struct ViewState {
         gt3r::race::SceneryFade fade; // the scenery models it draws (GT4's list, models coming and going dithered: docs/formats/course.md "Visibility lists")
+        gt3r::race::SceneryFade env_fade; // the cars' reflection picture's, the same way (docs/formats/course.md "Visibility lists")
         std::unique_ptr<render::View3D> view, mirror;
         bool env_ready = false;
-        int env_size = 0; // the cars' reflection cube's pixels a face now
-        int cube_blur_passes = -1; // (Reflection quality High: the cube's blur, logged when it changes)
         int frame = 0;
     };
     std::array<ViewState, 2> views;
@@ -1546,6 +1542,21 @@ race::posture::Quat turn_of(const race::CarState& c) {
     return {F(x), F(y), F(z), F(w)};
 }
 
+// The first n cars in the order the cars' pass draws them (RacePS2Base::vf112 0x340950, the race
+// view's and, through vf120, the mirror's): far to near, by each car's position along the view's
+// direction (the camera's vf9: its -z axis), the largest first. Each car's passes are drawn in
+// model order (DrawItem::model_order), its glass leaving its depth, so the cars behind come first.
+std::vector<size_t> far_to_near(std::span<const race::CarState> cars, size_t n, const RVec& forward) {
+    std::vector<size_t> order(n);
+    std::vector<float> d(n);
+    for (size_t i = 0; i < n; ++i) {
+        order[i] = i;
+        d[i] = render::dot(RVec{cars[i].position.x, cars[i].position.y, cars[i].position.z}, forward);
+    }
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return d[a] > d[b]; });
+    return order;
+}
+
 } // namespace
 
 // Smoke and dust from the wheels for a step: each wheel's puff as strong as the simulation's smoke and dust measure
@@ -2019,7 +2030,7 @@ RaceWorld::Scene RaceWorld::collect(std::span<const race::CarState> cars, const 
     } else {
         m.detail.stop();
     }
-    for (size_t i = 0; i < n; ++i) {
+    for (const size_t i : far_to_near(cars, n, -RVec{pose.view.at(2, 0), pose.view.at(2, 1), pose.view.at(2, 2)})) {
         if (int(i) == hidden) continue;
         const size_t first = m.items.size();
         const race::CarVisual::LodView& lod_view_of = m.detail.nearest(i) ? near_view : view_of(i);
@@ -2074,45 +2085,18 @@ RaceWorld::Scene RaceWorld::collect(std::span<const race::CarState> cars, const 
         m.env_items.clear();
         const RVec at{me.position.x, me.position.y + 0.8f, me.position.z};
         const render::Mat4 sky_rot = render::rotate_x(env.sky_pitch * kPi / 180) * render::rotate_y(env.sky_yaw * kPi / 180);
-        if (course_->add_env_items(m.env_items, at, sky_rot)) {
+        if (course_->add_env_items(m.env_items, at, sky_rot, &v.env_fade, photo ? gt3r::race::SceneryFade::kSeconds : kStep)) {
             race::light_at_picture_scale(m.env_items, 0, scale);
             render::DrawOptions eo = draw_options(*course_, far, !app_.db()->prologue());
             race::draw_below_picture_scale(eo, scale);
             eo.env_cube = nullptr;
-            // The original's 200 m (its panels' far plane); Reflection quality High ([video] reflections) three times that.
-            eo.draw_distance = app_.video().sharp_reflections ? 600.0f : 200.0f, eo.far_clip = 0;
+            eo.draw_distance = 200, eo.far_clip = 0;
             eo.fog = false;
             eo.quantize_rgb5 = false;
             for (float& c : eo.clear) c = 0;
             eo.clear[3] = 1;
-            // Its size at the 3D picture's resolution: the original's 128 (256 for a photo's) times the view's lines over the
-            // original's view's (448; a stacked split half's 224), in steps of 32 pixels, at least 64 and at most env_cube_max
-            // a face (1024 on a computer, 512 on a phone or tablet, a photo's too). A new size only past three quarters of a step from the
-            // one there (the dynamic 3D scale moves in small steps, and each size makes a new cube).
-            const int base = lens_ && lens_->photo_map ? 256 : 128;
-            int size = base; // (Reflection quality Original: the game's)
-            if (const int ph = v.view->pixel_height(); ph > 0 && app_.video().sharp_reflections) { // ([video] reflections)
-                const float view_lines = split && aspect > 2.0f ? 224.0f : 448.0f;
-                const float want = float(base) * float(ph) / view_lines;
-                const int most = env_cube_max();
-                size = v.env_size;
-                if (size <= 0 || std::fabs(want - float(size)) > 24.0f)
-                    size = std::clamp(int(std::lround(want / 32.0f)) * 32, 64, most);
-                size = std::clamp(size, 64, most);
-            }
-            v.env_size = size;
-            // High's cube blurred to half the original 128-pixel cube's softness, by the engine as each face is drawn
-            // (render::env_cube_blur_passes).
-            int blur = 0;
-            if (app_.video().sharp_reflections) {
-                constexpr float kCubeSoftness = 0.5f;
-                blur = render::env_cube_blur_passes(size, 128, kCubeSoftness);
-                if (blur != v.cube_blur_passes)
-                    LOG_INFO("Cube blur: %d pass(es) a face at %d pixels (%.2f of the original's softness)", blur, size, double(kCubeSoftness));
-                v.cube_blur_passes = blur;
-            }
-            if (v.view->render_env_cube(at, m.env_items, eo, size, 0x3Fu, blur))
-                o.env_cube = v.view->env_cube(), o.env_gt3_lookup = true, v.env_ready = true;
+            const int size = lens_ && lens_->photo_map ? 256 : 128;
+            if (v.view->render_env_cube(at, m.env_items, eo, size, 0x3Fu)) o.env_cube = v.view->env_cube(), o.env_gt3_lookup = true, v.env_ready = true;
         }
     }
     if (first_view) m.lamps.tick(kStep);
@@ -2154,12 +2138,7 @@ void RaceWorld::draw_view(Ui& ui, render::View3D& view3d, const SDL_FRect& rect,
         race::light_at_picture_scale(m.wet_items, 0, course_->color_scale());
         render::DrawOptions wo = draw_options(*course_, far, !app_.db()->prologue());
         race::draw_below_picture_scale(wo, course_->color_scale());
-        // The picture at the 3D picture's resolution, as the original's to its view of the 640 x 448 frame (a split screen's
-        // half: a stacked one 640 x 224, side by side 320 x 448). (The view's last picture: this one's size but for a change.)
-        // Reflection quality Original ([video] reflections): the game's size.
-        const std::array<int, 2> pixels = app_.video().sharp_reflections ? std::array{view3d.pixel_width(), view3d.pixel_height()} : std::array{0, 0};
-        const std::array<float, 2> frame = !split ? std::array{640.0f, 448.0f} : rect.w > 2.0f * rect.h ? std::array{640.0f, 224.0f} : std::array{320.0f, 448.0f};
-        if (SDL_GPUTexture* t = m.wet.render(view3d, pose.view, proj, pose.eye, m.wet_items, wo, pixels, frame)) {
+        if (SDL_GPUTexture* t = m.wet.render(view3d, pose.view, proj, pose.eye, m.wet_items, wo)) {
             std::vector<render::DrawItem> frame;
             m.wet.add_frame_items(frame, pose.view, frustum, t, pose.near);
             race::scenery_multiply(frame, 0, frame.size(), course_->scenery_fix());
@@ -2168,6 +2147,7 @@ void RaceWorld::draw_view(Ui& ui, render::View3D& view3d, const SDL_FRect& rect,
         }
     }
     render::DrawOptions o = scene.options;
+    o.prepass_first = true; // (the cars' depth before the course: what they hide of it is not shaded)
     // After the scene: the sun's glare by how much of it the scenery leaves in sight, and the
     // lamps' glows.
     m.overlay.clear();
@@ -2417,7 +2397,7 @@ void RaceWorld::render_mirror(Ui& ui, const SDL_FRect& rect, std::span<const rac
     course_->add_items(m.mirror_items, pose.eye, half >= 0 ? race::CourseScene::View::HalfMirror : race::CourseScene::View::Mirror);
     race::scenery_multiply(m.mirror_items, 0, m.mirror_items.size(), course_->scenery_fix()); // (its own second multiply, step 9)
     const size_t n = std::min(cars.size(), car_visuals_.size());
-    for (size_t i = 0; i < n; ++i) {
+    for (const size_t i : far_to_near(cars, n, lod_view.forward)) { // (the mirror looks back)
         if (int(i) == hidden) continue;
         const race::CarLight* light = i < m.lights.size() ? &m.lights[i] : nullptr;
         const race::CarVisual::ShadowView shadow_view{pose.eye, race::kScreenNear}; // (the mirror's projection: the screen's near plane)
@@ -2442,6 +2422,7 @@ void RaceWorld::render_mirror(Ui& ui, const SDL_FRect& rect, std::span<const rac
     }
     render::DrawOptions o = draw_options(*course_, kDepth, !app_.db()->prologue());
     o.mirrored = true;
+    o.prepass_first = true;
     o.far_clip = kDepth; // (the program's far plane: the screen's depth, as the race view's)
     o.post_grade = grade_;
     const gt3r::race::SunParams& env = course_->env();
