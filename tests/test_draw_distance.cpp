@@ -108,8 +108,7 @@ TEST(course_proxy_filter_rules) {
 
     const race::CourseProxyFilter f = race::CourseProxyFilter::build(info, all_nodes, slot2, slot8);
     CHECK(f.dropped_unused == size_t(1));  // node 2 dropped
-    CHECK(f.dropped_proxies == size_t(1)); // low-detail proxy 1 statically dropped
-    CHECK(f.conflict_pairs == size_t(2));  // (0, 1) and (1, 4) never co-occur and overlap >= 50%
+    CHECK(f.dropped_proxies == size_t(1)); // low-detail proxy 1 statically dropped in Phase 1 (l8 == 0)
 
     std::vector<u8> scratch;
     std::vector<u16> out;
@@ -129,6 +128,16 @@ TEST(course_proxy_filter_rules) {
     f.select({1, 3, 99}, scratch, out);
     CHECK((out == std::vector<u16>{3, 99, 0, 4}));
 
+    // Phase 1 catches race-only (l8 == 0) overlapping proxies even if a transition Vls0 list briefly
+    // draws both together (e.g. Infineon NASCAR road proxy n480).
+    std::vector<race::ProxyNodeInfo> info_tr = {
+        box(0, 60, 0, 2, 0, 60, 480), // 0: high-detail road (in slot 8)
+        box(0, 60, 0, 2, 0, 60, 71),  // 1: low-LOD road proxy (omitted from slot 8, briefly co-occurs in slot 2)
+    };
+    const race::CourseProxyFilter f_tr = race::CourseProxyFilter::build(info_tr, {0, 1}, {{0, 1}, {1}}, {{0}});
+    CHECK(f_tr.dropped_proxies == size_t(1));
+    CHECK((f_tr.kept_nodes == std::vector<u16>{0}));
+
     // Phase 2 ratio elimination without slot 8: a single 105-tri proxy overlapping a co-occurring
     // 76-tri + 1990-tri pair is dropped (105/2066 = 0.051 < 76/105 = 0.724), keeping both pieces.
     std::vector<race::ProxyNodeInfo> info2 = {
@@ -139,4 +148,15 @@ TEST(course_proxy_filter_rules) {
     const race::CourseProxyFilter f2 = race::CourseProxyFilter::build(info2, {0, 1, 2}, {{0}, {1, 2}}, {});
     CHECK(f2.dropped_proxies == size_t(1));
     CHECK((f2.kept_nodes == std::vector<u16>{1, 2}));
+
+    // Tiny prop inside an unrelated huge curved terrain AABB (both in slot 8, tiny volume ratio
+    // and < 25% coverage of the big box): neither is a proxy of the other, so both stay kept.
+    std::vector<race::ProxyNodeInfo> info3 = {
+        box(0, 300, 0, 10, 0, 300, 500), // 0: huge terrain chunk (900,000 m^3)
+        box(20, 22, 0, 2, 20, 22, 600),  // 1: tiny 2x2x2 roadside prop (8 m^3)
+    };
+    const race::CourseProxyFilter f3 = race::CourseProxyFilter::build(info3, {0, 1}, {{0}, {1}}, {{0}, {1}});
+    CHECK(f3.conflict_pairs == size_t(0));
+    CHECK(f3.dropped_proxies == size_t(0));
+    CHECK((f3.kept_nodes == std::vector<u16>{0, 1}));
 }

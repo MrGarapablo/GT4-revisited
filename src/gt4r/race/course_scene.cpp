@@ -363,15 +363,14 @@ CourseProxyFilter CourseProxyFilter::build(std::vector<ProxyNodeInfo>& info, con
     auto box_vol = [](const float mn[3], const float mx[3]) {
         return std::max(0.0f, mx[0] - mn[0]) * std::max(0.0f, mx[1] - mn[1]) * std::max(0.0f, mx[2] - mn[2]);
     };
-    auto overlap_min = [&](const ProxyNodeInfo& a, const ProxyNodeInfo& b) {
+    auto inter_vol = [&](const ProxyNodeInfo& a, const ProxyNodeInfo& b) {
         float imn[3], imx[3];
         for (int k = 0; k < 3; ++k) {
             imn[k] = std::max(a.mn[k], b.mn[k]);
             imx[k] = std::min(a.mx[k], b.mx[k]);
             if (imx[k] <= imn[k]) return 0.0f;
         }
-        const float mv = std::min(box_vol(a.mn, a.mx), box_vol(b.mn, b.mx));
-        return mv > 1e-3f ? box_vol(imn, imx) / mv : 0.0f;
+        return box_vol(imn, imx);
     };
 
     // Start with all static nodes referenced by slot 2 (drop unused alternate-layout / dead nodes).
@@ -381,29 +380,19 @@ CourseProxyFilter CourseProxyFilter::build(std::vector<ProxyNodeInfo>& info, con
         else ++f.dropped_unused;
     }
 
-    // Build the mutual-exclusion overlap conflict graph.
-    std::vector<std::vector<u16>> conflicts(N);
-    for (size_t i = 0; i < N; ++i) {
-        if (!alive[i]) continue;
-        for (size_t j = i + 1; j < N; ++j) {
-            if (!alive[j] || co[i * N + j]) continue;
-            if (overlap_min(info[i], info[j]) >= 0.50f) {
-                conflicts[i].push_back(u16(j));
-                conflicts[j].push_back(u16(i));
-                ++f.conflict_pairs;
-            }
-        }
-    }
-
-    // Statically resolve conflicts into one invariant max-detail independent set so distant
-    // proxies never swap/pop when the camera moves:
-    //  Phase 1: whenever a slot-8 node conflicts with a non-slot-8 node, drop the non-slot-8 node.
+    // Phase 1 (when Photo Mode slot 8 is present): drop any race-only node (lists8 == 0) that
+    // overlaps >= 50% with an alive Photo Mode node (lists8 > 0), even if a transition Vls0 list
+    // briefly draws both together (e.g. Infineon NASCAR road proxies n480/n479 and Sarthe proxies).
     const bool has_s8 = !l8.empty();
     if (has_s8) {
         for (size_t i = 0; i < N; ++i) {
             if (!alive[i] || info[i].lists8 > 0) continue;
-            for (u16 c : conflicts[i]) {
-                if (alive[c] && info[c].lists8 > 0) {
+            const float vi = box_vol(info[i].mn, info[i].mx);
+            for (size_t j = 0; j < N; ++j) {
+                if (i == j || !alive[j] || info[j].lists8 == 0) continue;
+                const float iv = inter_vol(info[i], info[j]);
+                const float mv = std::min(vi, box_vol(info[j].mn, info[j].mx));
+                if (mv > 1e-3f && iv / mv >= 0.50f) {
                     alive[i] = 0;
                     ++f.dropped_proxies;
                     break;
@@ -411,10 +400,59 @@ CourseProxyFilter CourseProxyFilter::build(std::vector<ProxyNodeInfo>& info, con
             }
         }
     }
+
+    // Collect remaining candidate mutually-exclusive overlapping pairs (ov_min >= 50%).
+    std::vector<std::vector<u16>> raw(N);
+    for (size_t i = 0; i < N; ++i) {
+        if (!alive[i]) continue;
+        const float vi = box_vol(info[i].mn, info[i].mx);
+        for (size_t j = i + 1; j < N; ++j) {
+            if (!alive[j] || co[i * N + j]) continue;
+            const float iv = inter_vol(info[i], info[j]);
+            const float mv = std::min(vi, box_vol(info[j].mn, info[j].mx));
+            if (mv > 1e-3f && iv / mv >= 0.50f) {
+                raw[i].push_back(u16(j));
+                raw[j].push_back(u16(i));
+            }
+        }
+    }
+
+    // Filter out accidental containment of tiny props inside unrelated huge curved terrain AABBs
+    // (e.g. a 1m prop inside a 300m hillside box): keep a conflict edge when either (a) the two
+    // boxes have comparable volume (>= 10%), or (b) the larger box is covered >= 25% in total by
+    // its mutually-exclusive overlapping neighbors (true 1-to-many LOD mega-proxy).
+    std::vector<float> self_cov(N, 0.0f);
+    for (size_t i = 0; i < N; ++i) {
+        if (!alive[i] || raw[i].empty()) continue;
+        const float vi = box_vol(info[i].mn, info[i].mx);
+        float sum_iv = 0.0f;
+        for (u16 c : raw[i]) sum_iv += inter_vol(info[i], info[c]);
+        self_cov[i] = vi > 1e-3f ? sum_iv / vi : 1.0f;
+    }
+    std::vector<std::vector<u16>> conflicts(N);
+    for (size_t i = 0; i < N; ++i) {
+        if (!alive[i]) continue;
+        const float vi = box_vol(info[i].mn, info[i].mx);
+        for (u16 j : raw[i]) {
+            if (j <= i) continue;
+            const float vj = box_vol(info[j].mn, info[j].mx);
+            const float vratio = std::max(vi, vj) > 1e-3f ? std::min(vi, vj) / std::max(vi, vj) : 1.0f;
+            const size_t bigger = vi >= vj ? i : size_t(j);
+            if (vratio >= 0.10f || self_cov[bigger] >= 0.25f) {
+                conflicts[i].push_back(j);
+                conflicts[j].push_back(u16(i));
+                ++f.conflict_pairs;
+            }
+        }
+    }
+
+    // Statically resolve remaining same-tier conflicts into one invariant max-detail independent
+    // set so distant proxies never swap/pop when the camera moves:
     //  Phase 2: while any conflict edge remains among alive nodes, iteratively eliminate the
     //  weakest proxy (lowest ratio of its own triangles to the total triangles of its alive
     //  conflicting neighbors). A 105-tri proxy conflicting with 7 high-detail nodes totaling
     //  7,814 tris scores 0.013 and is dropped before any of the high-detail nodes.
+    std::vector<u8> dropped_phase2(N, 0);
     for (;;) {
         int worst = -1;
         double worst_ratio = 1e30;
@@ -434,7 +472,27 @@ CourseProxyFilter CourseProxyFilter::build(std::vector<ProxyNodeInfo>& info, con
         }
         if (worst < 0) break;
         alive[size_t(worst)] = 0;
+        dropped_phase2[size_t(worst)] = 1;
         ++f.dropped_proxies;
+    }
+    //  Phase 3: maximal independent set re-insertion for Phase 2 drops — if a node was dropped
+    //  earlier because of a neighbor that was itself eliminated later, restore it (highest
+    //  triangle count first). Never restores Phase 1 (lists8 == 0) proxies.
+    std::vector<u16> dropped;
+    for (u16 n : all_nodes)
+        if (n < N && dropped_phase2[n]) dropped.push_back(n);
+    std::stable_sort(dropped.begin(), dropped.end(), [&](u16 a, u16 b) { return info[a].tris > info[b].tris; });
+    for (u16 n : dropped) {
+        bool blocked = false;
+        for (u16 c : conflicts[n])
+            if (alive[c]) {
+                blocked = true;
+                break;
+            }
+        if (!blocked) {
+            alive[n] = 1;
+            --f.dropped_proxies;
+        }
     }
 
     for (u16 n : all_nodes) {
