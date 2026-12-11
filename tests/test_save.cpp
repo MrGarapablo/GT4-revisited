@@ -180,14 +180,21 @@ TEST(save_game_data_round_trip) {
     if (back.series.entrants.size() == 6) CHECK(back.series.entrants[5].code == 105 && back.series.entrants[5].paint == 5 && back.series.entrants[5].points == 5);
     c.suspend_series(false);
     CHECK(save::read_game(save::write_game(c, codes), back, codes) && back.suspended == 0 && back.series.entrants.empty());
-    // A championship left before any of its races counted has no label: it is closed, not kept.
+    // A championship left before any of its races counted (whether unnamed or already named by start_quick_work with
+    // races_run == 0) is closed, not kept.
     menu::GameState unnamed = s;
     unnamed.suspended = 0, unnamed.suspended_racecode.clear(), unnamed.series = {};
     unnamed.suspend_series(true);
     CHECK(unnamed.suspended == 0 && unnamed.suspended_racecode.empty());
-    // A save that keeps a championship without a race code reads as closed.
+    menu::GameState unstarted = s;
+    unstarted.suspended = 0, unstarted.suspended_racecode.clear(), unstarted.series = {"pr_classic_0500", 0, 5, {}};
+    unstarted.suspend_series(true);
+    CHECK(unstarted.suspended == 0 && unstarted.suspended_racecode.empty() && unstarted.series.label.empty());
+    // A save that keeps a championship without a race code or with zero races run reads as closed.
     unnamed.suspended = 1, unnamed.suspended_session = 1;
     CHECK(save::read_game(save::write_game(unnamed, codes), back, codes) && back.suspended == 0 && back.series.label.empty());
+    unstarted.suspended = 1, unstarted.suspended_racecode = "pr_classic_0500", unstarted.suspended_session = 0;
+    CHECK(save::read_game(save::write_game(unstarted, codes), back, codes) && back.suspended == 0 && back.series.label.empty());
     // Not a game: another length or a broken CRC.
     Bytes bad = payload;
     bad[0x5000] ^= 0x40;

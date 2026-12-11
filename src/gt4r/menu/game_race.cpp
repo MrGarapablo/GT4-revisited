@@ -564,6 +564,12 @@ s64 Runtime::race_finished(const RaceResult& r) {
             ++s.rank_counts[0];
             day.b1 = 15, day.word = kNoTime;
             place = -1;
+            int k = 0;
+            for (size_t i = 0; i < work.rows.size() && i < r.order.size(); ++i) {
+                const int entry = r.order[i].entry;
+                work.rows[i].weight = entry == 0 ? 0 : championship_points(d, k++, series);
+                work.rows[i].power = entry >= 0 && size_t(entry) < s.series.entrants.size() ? s.series.entrants[size_t(entry)].points : 0;
+            }
         } else {
             add_points(false);
             const int p = std::clamp(place, 0, 15);
