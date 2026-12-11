@@ -345,6 +345,7 @@ private:
     float wing_scale_ = 1;
     int wing_lods_ = 1;
     int lod_levels_ = 0;
+    int part_levels_ = 1; // the brake parts' and the links' levels
     int lods_ = 1;
     bool gt3_file_ = false; // a Gran Turismo 3 car file (Prologue's): its models' y = 0 is the road
     // The body's moving parts: its script, the shapes under a turn by a register (each a model of its own, drawn turned
