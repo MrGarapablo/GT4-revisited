@@ -499,6 +499,17 @@ CourseProxyFilter CourseProxyFilter::build(std::vector<ProxyNodeInfo>& info, con
         if (n < N && alive[n]) f.kept_nodes.push_back(n);
         else if (n < N) f.suppressed_mask[n] = 1;
     }
+    // What stands in each dropped node's place: the kept nodes overlapping it (>= 50% of the smaller box). When the view's own
+    // list names a dropped node, those are left out, so the game's choice for that place stands (select()).
+    f.rivals.resize(N);
+    for (size_t i = 0; i < N; ++i) {
+        if (!f.suppressed_mask[i] || !info[i].valid) continue;
+        const float vi = box_vol(info[i].mn, info[i].mx);
+        for (u16 j : f.kept_nodes) {
+            const float mv = std::min(vi, box_vol(info[j].mn, info[j].mx));
+            if (mv > 1e-3f && inter_vol(info[i], info[j]) / mv >= 0.50f) f.rivals[i].push_back(j);
+        }
+    }
     return f;
 }
 
@@ -509,14 +520,17 @@ void CourseProxyFilter::select(const std::vector<u16>& active_list, std::vector<
     for (u16 n : active_list) cap = std::max(cap, size_t(n) + 1);
     for (u16 n : kept_nodes) cap = std::max(cap, size_t(n) + 1);
     state.assign(cap, 0);
-    // Emit active Vls0 nodes (keeping animated nodes and non-suppressed static nodes) first,
-    // preserving exact local painter's order for nearby transparent scenery.
+    // The view's own list whole and in its order (nearby transparent scenery keeps its painter's order; the animated nodes
+    // are in it), so nothing the original draws from here goes missing.
     for (u16 n : active_list) {
         if (state[n]) continue;
-        if (n < suppressed_mask.size() && suppressed_mask[n]) continue;
         state[n] = 1;
         out.push_back(n);
     }
+    // Then the kept nodes, but not those standing in for a node the list names (the near model where the list has the far one).
+    for (u16 n : active_list)
+        if (n < rivals.size())
+            for (u16 r : rivals[n]) state[r] = 1;
     for (u16 n : kept_nodes) {
         if (state[n]) continue;
         state[n] = 1;
@@ -746,7 +760,7 @@ void CourseScene::build_proxy_table() const {
     LOG_INFO("Draw distance proxy filter: %zu static nodes kept, %zu never-in-Vls0 dropped, %zu proxies suppressed (%zu conflict pairs)",
              proxy_filter_.kept_nodes.size(), proxy_filter_.dropped_unused, proxy_filter_.dropped_proxies, proxy_filter_.conflict_pairs);
 
-    // Extract large solid opaque triangles (>= 4 m^2) per kept static node for conservative
+    // Extract large solid opaque triangles (>= 1.5 m^2) per kept static node for conservative
     // software occlusion culling of distant non-Vls0 nodes (primarily dense towns like Assisi).
     occ_tris_.clear();
     occ_node_start_.clear();
@@ -807,18 +821,24 @@ void CourseScene::build_proxy_table() const {
     }
 }
 
-const std::vector<u16>* CourseScene::all_nodes_ordered(const render::Vec3& eye, View base_view, const render::Mat4* view_proj) const {
+const std::vector<u16>* CourseScene::unlimited_nodes(const render::Vec3& eye, View base_view) const {
     if (all_scenery_nodes_.empty()) return nullptr;
     const std::vector<u16>* base = visible_nodes(eye, base_view);
     if (!base) return nullptr;
     build_proxy_table();
-    if (!view_proj || occ_tris_.empty()) {
-        proxy_filter_.select(*base, seen_nodes_, ordered_all_nodes_);
-        return &ordered_all_nodes_;
-    }
+    // One list per list of the view's: the same pointer while the view's list stays, a new one when it switches (SceneryFade
+    // fades by the list's identity).
+    auto [it, made] = unlimited_lists_.try_emplace(base);
+    if (made) proxy_filter_.select(*base, seen_nodes_, it->second);
+    return &it->second;
+}
+
+const std::vector<u16>* CourseScene::cull_unlimited(const std::vector<u16>* nodes, const render::Vec3& eye, View base_view,
+                                                    const render::Mat4& vp) const {
+    const std::vector<u16>* base = visible_nodes(eye, base_view);
+    if (!nodes || !base || occ_tris_.empty()) return nodes;
 
     // Extract 5 frustum planes (left, right, bottom, top, near) for quick AABB reject.
-    const render::Mat4& vp = *view_proj;
     float pl[5][4];
     for (int i = 0; i < 4; ++i) {
         pl[0][i] = vp.at(3, i) + vp.at(0, i); // left:   w + x >= 0
@@ -837,39 +857,34 @@ const std::vector<u16>* CourseScene::all_nodes_ordered(const render::Vec3& eye, 
         return false;
     };
 
-    ordered_all_nodes_.clear();
-    ordered_all_nodes_.reserve(proxy_filter_.kept_nodes.size() + base->size());
-    size_t cap = std::max(proxy_filter_.suppressed_mask.size(), proxy_info_.size());
-    for (u16 n : *base) cap = std::max(cap, size_t(n) + 1);
-    for (u16 n : proxy_filter_.kept_nodes) cap = std::max(cap, size_t(n) + 1);
-    seen_nodes_.assign(cap, 0);
-
-    // 1. Emit active Vls0 nodes unconditionally (preserving local painter's order and animated nodes).
+    // 1. The view's own list's nodes stay; the others (the extra ones) only inside the frustum.
     const size_t N = proxy_info_.size();
-    for (u16 n : *base) {
-        if (seen_nodes_[n]) continue;
-        if (n < proxy_filter_.suppressed_mask.size() && proxy_filter_.suppressed_mask[n]) continue;
-        seen_nodes_[n] = 1;
-        ordered_all_nodes_.push_back(n);
+    size_t cap = N;
+    for (u16 n : *base) cap = std::max(cap, size_t(n) + 1);
+    for (u16 n : *nodes) cap = std::max(cap, size_t(n) + 1);
+    seen_nodes_.assign(cap, 0);
+    for (u16 n : *base) seen_nodes_[n] = 1;
+    culled_nodes_.clear();
+    culled_nodes_.reserve(nodes->size());
+    std::vector<u8>& extra = culled_extra_;
+    extra.clear();
+    size_t extra_count = 0;
+    for (u16 n : *nodes) {
+        const bool own = seen_nodes_[n] != 0;
+        if (!own && size_t(n) < N && proxy_info_[n].valid && aabb_outside(proxy_info_[n].mn, proxy_info_[n].mx)) continue;
+        culled_nodes_.push_back(n);
+        extra.push_back(own ? 0 : 1);
+        extra_count += own ? 0 : 1;
     }
-
-    // 2. Collect frustum-visible extra static nodes (not in active Vls0).
-    const size_t active_end = ordered_all_nodes_.size();
-    for (u16 n : proxy_filter_.kept_nodes) {
-        if (seen_nodes_[n]) continue;
-        seen_nodes_[n] = 1;
-        if (size_t(n) < N && proxy_info_[n].valid && aabb_outside(proxy_info_[n].mn, proxy_info_[n].mx)) continue;
-        ordered_all_nodes_.push_back(n);
-    }
-    const size_t extra_count = ordered_all_nodes_.size() - active_end;
     // Only pay to rasterize foreground occluders when enough extra frustum-visible nodes exist.
-    if (extra_count < 24) return &ordered_all_nodes_;
+    if (extra_count < 24) return &culled_nodes_;
 
-    // 3. Rasterize large solid walls/hills from nearby frustum-visible active Vls0 nodes (within 250 m).
+    // 2. Rasterize large solid walls/hills from nearby frustum-visible nodes of the view's list (within 250 m).
     occ_.clear();
     constexpr float kMaxOccDist2 = 250.0f * 250.0f;
-    for (size_t i = 0; i < active_end; ++i) {
-        const u16 n = ordered_all_nodes_[i];
+    for (size_t i = 0; i < culled_nodes_.size(); ++i) {
+        if (extra[i]) continue;
+        const u16 n = culled_nodes_[i];
         if (size_t(n) + 1 >= occ_node_start_.size()) continue;
         const u32 beg = occ_node_start_[n], end = occ_node_start_[size_t(n) + 1];
         if (beg >= end || size_t(n) >= N || !proxy_info_[n].valid) continue;
@@ -884,15 +899,15 @@ const std::vector<u16>* CourseScene::all_nodes_ordered(const render::Vec3& eye, 
     }
     occ_.build_tiles();
 
-    // 4. Compact extra nodes in place, removing those conservatively occluded behind foreground walls.
-    size_t write = active_end;
-    for (size_t i = active_end; i < ordered_all_nodes_.size(); ++i) {
-        const u16 n = ordered_all_nodes_[i];
-        if (size_t(n) < N && proxy_info_[n].valid && occ_.aabb_occluded(vp, proxy_info_[n].mn, proxy_info_[n].mx)) continue;
-        ordered_all_nodes_[write++] = n;
+    // 3. Remove the extra nodes conservatively hidden behind those walls.
+    size_t write = 0;
+    for (size_t i = 0; i < culled_nodes_.size(); ++i) {
+        const u16 n = culled_nodes_[i];
+        if (extra[i] && size_t(n) < N && proxy_info_[n].valid && occ_.aabb_occluded(vp, proxy_info_[n].mn, proxy_info_[n].mx)) continue;
+        culled_nodes_[write++] = n;
     }
-    ordered_all_nodes_.resize(write);
-    return &ordered_all_nodes_;
+    culled_nodes_.resize(write);
+    return &culled_nodes_;
 }
 
 void CourseScene::add_items(std::vector<render::DrawItem>& items, const render::Vec3& eye, View view,

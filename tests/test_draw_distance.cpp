@@ -116,9 +116,10 @@ TEST(course_proxy_filter_rules) {
     f.select({0, 4}, scratch, out);
     CHECK((out == std::vector<u16>{0, 4, 3}));
 
-    // Far list {1, 3}: even though active list names proxy 1, high-detail {0, 4} stay drawn (zero pop-in!).
+    // Far list {1, 3}: the list names proxy 1, so it is drawn as the game draws it, and what stands in its place elsewhere
+    // ({0, 4}) is left out here.
     f.select({1, 3}, scratch, out);
-    CHECK((out == std::vector<u16>{3, 0, 4}));
+    CHECK((out == std::vector<u16>{1, 3}));
 
     // Unrelated list {3}: same invariant set {3, 0, 4}.
     f.select({3}, scratch, out);
@@ -126,6 +127,8 @@ TEST(course_proxy_filter_rules) {
 
     // Animated node (not in static `all_nodes`) passes straight through from `active_list`.
     f.select({1, 3, 99}, scratch, out);
+    CHECK((out == std::vector<u16>{1, 3, 99}));
+    f.select({3, 99}, scratch, out);
     CHECK((out == std::vector<u16>{3, 99, 0, 4}));
 
     // Phase 1 catches race-only (l8 == 0) overlapping proxies even if a transition Vls0 list briefly
@@ -137,6 +140,19 @@ TEST(course_proxy_filter_rules) {
     const race::CourseProxyFilter f_tr = race::CourseProxyFilter::build(info_tr, {0, 1}, {{0, 1}, {1}}, {{0}});
     CHECK(f_tr.dropped_proxies == size_t(1));
     CHECK((f_tr.kept_nodes == std::vector<u16>{0}));
+
+    // A node the filter drops wrongly (a wall whose box lies in a slot 8 node's: Infineon's pit wall) is still drawn wherever
+    // the view's list names it: nothing the original draws goes missing.
+    std::vector<race::ProxyNodeInfo> info_wall = {
+        box(0, 60, 0, 2, 0, 60, 480), // 0: the road (in slot 8)
+        box(10, 50, 0, 1, 10, 11, 90), // 1: a wall on it (not in slot 8)
+    };
+    const race::CourseProxyFilter f_wall = race::CourseProxyFilter::build(info_wall, {0, 1}, {{0, 1}, {0}}, {{0}});
+    CHECK(f_wall.dropped_proxies == size_t(1));
+    f_wall.select({0, 1}, scratch, out);
+    CHECK((out == std::vector<u16>{0, 1}));
+    f_wall.select({0}, scratch, out);
+    CHECK((out == std::vector<u16>{0}));
 
     // Phase 2 ratio elimination without slot 8: a single 105-tri proxy overlapping a co-occurring
     // 76-tri + 1990-tri pair is dropped (105/2066 = 0.051 < 76/105 = 0.724), keeping both pieces.

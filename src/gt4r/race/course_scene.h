@@ -23,6 +23,7 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace gt4r::race {
@@ -41,6 +42,7 @@ struct ProxyNodeInfo {
 struct CourseProxyFilter {
     std::vector<u16> kept_nodes;      // static invariant max-detail non-conflicting set (slot 2 nodes, proxies removed)
     std::vector<u8> suppressed_mask;  // 1 if static node was dropped (unused or low-detail proxy); animated nodes stay 0
+    std::vector<std::vector<u16>> rivals; // per dropped node: the kept nodes overlapping it (left out where a list names it)
     size_t dropped_unused = 0;
     size_t dropped_proxies = 0;
     size_t conflict_pairs = 0;
@@ -57,8 +59,9 @@ struct CourseProxyFilter {
                                    const std::vector<std::vector<u16>>& slot2_lists,
                                    const std::vector<std::vector<u16>>& slot8_lists);
 
-    // Emits `(active_list ∩ kept_nodes)` first (preserving local painter's order for nearby
-    // transparent scenery), followed by the remaining nodes of `kept_nodes`.
+    // Emits `active_list` whole and in its order (nothing the original draws from there goes
+    // missing), followed by the nodes of `kept_nodes` that are not in it and do not stand in for
+    // a node it names (`rivals`).
     void select(const std::vector<u16>& active_list, std::vector<u8>& scratch_state, std::vector<u16>& out) const;
 };
 
@@ -80,7 +83,7 @@ struct SoftwareOccluder {
 
     void clear();
     void rasterize_triangle(const render::Mat4& view_proj, const Tri& tri);
-    // Applies a 1-pixel 3x3 conservative min-erosion (keeping interior seams watertight while
+    // Applies a 1-pixel 5-tap cross conservative min-erosion (keeping interior seams watertight while
     // eroding all exterior silhouettes inward by 1 full cell) and builds coarse tile minimums.
     void build_tiles();
     // True only when the entire AABB (expanded by 0.15 m) is strictly behind solid occluders
@@ -151,12 +154,14 @@ public:
     const std::vector<u16>* visible_nodes(const render::Vec3& eye, View view = View::Race) const {
         return vis_[size_t(view)].visible(eye.x, eye.y, eye.z);
     }
-    // Every active-course static scenery node, with `base_view`'s visibility list first (preserving
-    // local painter's order for nearby transparent scenery) and mutually exclusive LOD proxies
-    // suppressed. When `view_proj` is provided, distant non-active nodes outside the frustum or
-    // conservatively hidden behind solid foreground walls/hills are omitted.
-    const std::vector<u16>* all_nodes_ordered(const render::Vec3& eye, View base_view = View::Race,
-                                              const render::Mat4* view_proj = nullptr) const;
+    // The scenery nodes of the unlimited draw distance for a camera at `eye`: `base_view`'s list
+    // whole, then every other node the proxy filter keeps that does not stand in for one the list
+    // names (CourseProxyFilter::select). The pointer stays the same while the view's list does.
+    const std::vector<u16>* unlimited_nodes(const render::Vec3& eye, View base_view = View::Race) const;
+    // `nodes` less the nodes not in `base_view`'s list that lie outside the frustum of `view_proj`
+    // or are conservatively hidden behind solid walls and hills near the camera (SoftwareOccluder).
+    const std::vector<u16>* cull_unlimited(const std::vector<u16>* nodes, const render::Vec3& eye, View base_view,
+                                           const render::Mat4& view_proj) const;
     // The environment block's values (fog, lights, sun, shadows), as the shared engine reads them.
     const gt3r::race::SunParams& env() const { return env_; }
     // The race view's far plane (m): Env0 +0x20, which the one-view draw puts on the screen every picture (0x33EB9C); every
@@ -243,7 +248,9 @@ private:
     mutable std::vector<ProxyNodeInfo> proxy_info_;
     mutable CourseProxyFilter proxy_filter_;
     mutable std::vector<u8> seen_nodes_;
-    mutable std::vector<u16> ordered_all_nodes_;
+    mutable std::unordered_map<const std::vector<u16>*, std::vector<u16>> unlimited_lists_;
+    mutable std::vector<u16> culled_nodes_;
+    mutable std::vector<u8> culled_extra_;
     mutable std::vector<SoftwareOccluder::Tri> occ_tris_;
     mutable std::vector<u32> occ_node_start_;
     mutable SoftwareOccluder occ_;

@@ -1938,19 +1938,17 @@ RaceWorld::Scene RaceWorld::collect(std::span<const race::CarState> cars, const 
         m.billboards.clut_animations().upload(), m.wet.clut_animations().upload();
         for (Impl::MovingDriver& d : m.drivers) d.posed = false;
     }
-    // (A photo's pictures take their lists whole: a step of the fade's whole time.)
-    render::Mat4 unlimited_vp;
-    const render::Mat4* unlimited_vp_ptr = nullptr;
-    if (unlimited && !m.eyes && aspect > 0.0f) {
-        unlimited_vp = render::perspective(pose.fovy(aspect), aspect, pose.near, far) * pose.view;
-        unlimited_vp_ptr = &unlimited_vp;
-    }
-    const std::vector<u16>* all_nodes = unlimited ? course_->all_nodes_ordered(pose.eye, lists, unlimited_vp_ptr) : nullptr;
-    if (!unlimited) v.fade.update(course_->visible_nodes(pose.eye, lists), pose.eye, photo ? gt3r::race::SceneryFade::kSeconds : kStep);
+    // (A photo's pictures take their lists whole: a step of the fade's whole time.) Unlimited draw distance fades its own lists
+    // the same way (a node of a far model the view's list swaps for its near one, and the near one, fade over and out).
+    const std::vector<u16>* list = unlimited ? course_->unlimited_nodes(pose.eye, lists) : course_->visible_nodes(pose.eye, lists);
+    v.fade.update(list, pose.eye, photo ? gt3r::race::SceneryFade::kSeconds : kStep);
+    const std::vector<u16>* solid = v.fade.solid();
+    if (unlimited && solid && !m.eyes && aspect > 0.0f) // (the extra nodes outside the view or behind walls near it left out)
+        solid = course_->cull_unlimited(solid, pose.eye, lists, render::perspective(pose.fovy(aspect), aspect, pose.near, far) * pose.view);
     m.items.clear();
     // The view's axes in course space (the rows of the view matrix's turn).
     const RVec cam_right{pose.view.at(0, 0), pose.view.at(0, 1), pose.view.at(0, 2)}, cam_up{pose.view.at(1, 0), pose.view.at(1, 1), pose.view.at(1, 2)};
-    course_->add_items(m.items, pose.eye, lists, unlimited ? nullptr : &v.fade, all_nodes, unlimited ? 15000.0f : 400.0f);
+    course_->add_items(m.items, pose.eye, lists, &v.fade, unlimited ? solid : nullptr, unlimited ? 15000.0f : 400.0f);
     if (m.sun_disc.active()) {
         // The sun's disc right after the sky (the first item), before the backdrop. GT4 draws it as the shared engine's routine does
         // (fn_00398650 -> 0x4986D8: the sun's RGB x gain / 2, added at As / 128) into the frame that is then multiplied by the
@@ -1963,13 +1961,9 @@ RaceWorld::Scene RaceWorld::collect(std::span<const race::CarState> cars, const 
         m.items.insert(m.items.begin() + 1, disc.begin(), disc.end());
     }
     if (m.billboards.count() && (course_->env().view_flags[split ? 1 : 0] & 1)) {
-        if (unlimited) {
-            m.billboards.add_items(m.items, cam_right, nullptr);
-        } else {
-            m.billboards.add_items(m.items, cam_right, v.fade.solid());
-            for (const gt3r::race::SceneryFade::Group& g : v.fade.faded())
-                if (!g.nodes.empty()) m.billboards.add_items(m.items, cam_right, &g.nodes, g.weight);
-        }
+        m.billboards.add_items(m.items, cam_right, solid);
+        for (const gt3r::race::SceneryFade::Group& g : v.fade.faded())
+            if (!g.nodes.empty()) m.billboards.add_items(m.items, cam_right, &g.nodes, g.weight);
     }
     // The road's reflection goes here, after the scenery and before the cars (draw_view: each view its own).
     // (A split screen's halves have none but where the course asks for it: Env0 +0x10 bit 24.)
