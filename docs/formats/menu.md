@@ -164,7 +164,9 @@ next picture at 0x4A22C0). Here a call is a task that keeps its frames across th
   working") is not taken: it does not wait in the queue for the call to go on. Keys pressed before the wait, and
   every key inside `enterEventLoop` (a dialog's), are queued as above. ❓ Where the program turns the pad into key
   events (the table at 0x6192A0 is read by 0x251EF0, under `mUpdateContextPS2` slot 64) is not followed to the thread
-  that runs it.
+  that runs it. A page opened behind a transition takes none until the transition comes in: the program's `startPage`
+  (0x22BC20) holds the event thread until the page is built, and the keys queued meanwhile are thrown away as it goes up
+  (0x22FBE0 → 0x250B98).
 
 ### Events and keys
 
@@ -551,7 +553,8 @@ A widget's `actor` is stepped each picture.
   `syncOut`, `syncWait`, `syncIn` wait for them; `period` is the step a picture,
   1 / (period x 60). `MColorTransition` (0x286EA0, update 0x287348) covers the screen with its
   color by 1/15 a picture. **MCrossTransition** (0x28A6B0, 0x28A5B8): its out half is done at
-  once and it waits, covered, for the page (state 1; ❓ what moves it on is not read); coming in, t falls
+  once and it waits, covered, for the page (state 1; the page's start moves it on, 0x234D60: it runs `onInitialize`, asks for
+  the page's music, then 0x24D328); coming in, t falls
   from 1 by 1/30 a picture (one more picture at 0) and every page is drawn at opacity 1 - t and
   size 1 + t² about the screen's middle. Every picture while it runs, out, waiting and in,
   takes its trail (0x2182E0; mRootWindow 0x234D60 turns it on with each picture it draws): the
