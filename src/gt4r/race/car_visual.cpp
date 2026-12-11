@@ -1366,9 +1366,11 @@ bool rim_hidden(const gt3r::race::Occluder& body, const gt3r::race::RimDisc& dis
 
 void CarVisual::add_loose_wheel(std::vector<render::DrawItem>& items, int wheel, const Mat4& hub) const {
     const size_t w = size_t(wheel) & 3;
-    if (!wheels_[w][0]) return;
+    // (the showroom wheel where the car has it, as its own nearest level draws; both in the race wheel's frame)
+    const render::GpuModel* model = showroom_wheels_[w] ? showroom_wheels_[w].get() : wheels_[w][0].get();
+    if (!model) return;
     const float r = spec_.rim_radius[w / 2];
-    items.push_back({wheels_[w][0].get(), hub * render::translate({-0.5f * spec_.tire_width[w / 2], 0, 0}) * render::scale({r, r, r}), 0});
+    items.push_back({model, hub * render::translate({-0.5f * spec_.tire_width[w / 2], 0, 0}) * render::scale({r, r, r}), 0});
 }
 
 void wheel_ground(const CarState& s, const float (&tire_radius)[2], const course::Runway* road, render::Vec3 (&out)[4]) {
