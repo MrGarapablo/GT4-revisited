@@ -87,6 +87,17 @@ TEST(settings_mod_squeezed_for_16_9) {
     // un-animated page width is small, and a wide panel shrunk during a transition stays un-widened.
     CHECK_EQ(shape::factor_for(k, 202.5f, 67.5f), k);
     CHECK_EQ(shape::factor_for(k, 100.0f, 207.75f), 1.0f);
+    // Menu boxes, overlays, and tight-fitted icons whose 4/3 widened bounds overflow their parent keep their box,
+    // while standalone logos with horizontal room inside their parent still widen.
+    CHECK(!shape::fits_parent(339, 46, 339, 46));   // EventHallRoot TicketStubShort/ticket_short
+    CHECK(!shape::fits_parent(343, 112, 339, 258)); // EventHallRoot TicketStubLong/long_A (overflows left)
+    CHECK(!shape::fits_parent(343, 38, 339, 46));   // EventHallRoot TicketStubShort/short_A
+    CHECK(!shape::fits_parent(2, 212, 0, 212));     // EventHallRoot RecordUnit_5/record_5
+    CHECK(!shape::fits_parent(7, 36, 3, 40));       // EventHallRoot Stage_1/trophy
+    CHECK(!shape::fits_parent(390, 22, 390, 140));  // Header Money/Cr2 (flush left next to amount)
+    CHECK(shape::fits_parent(440, 170, 0, 640));    // CourseRoot track logo
+    CHECK(shape::fits_parent(395, 210, 0, 640));    // CarViewRoot car logo
+    CHECK(shape::fits_parent(256, 128, 0, 640));    // TopRoot GT4 logo
     // Two pictures with identical pixels/size but different original disc aspect ratios must not share a texture cache entry.
     gt3r::Tex1::Image img_a, img_b;
     img_a.width = img_b.width = 256, img_a.height = img_b.height = 96;
