@@ -57,8 +57,9 @@ from the console's language at boot (0x42ECA0) and from a loaded game's Option +
 (0x42EEC0) copies it into a new game's language (+0x0C) and `language_for_unit` (+0x10): a new game on Japan's disc is in
 `JP`. Japan's disc carries a pack per language, but only `JP/` and `TW/` have all 13 dial faces its tables name; its `US/`
 pack (193,312 bytes) and its other languages' packs have 5 (`rev_6000`, `rev_8000`, `rev_9000`, `speed_320km`,
-`speed_160mph`). A game in another language draws the dials the other faces serve (`speed_80km`, `speed_240km`, `rev_4000`,
-`rev_5000`, `rev_7000`, `rev_10000`, `rev_12000`, `rev_18000`) without their scales. `gt4tool tables <disc> survey` makes the sites from candidate code, and `gt4tool tables <disc>
+`speed_160mph`). The other faces (`speed_80km`, `speed_240km`, `rev_4000`, `rev_5000`, `rev_7000`, `rev_10000`, `rev_12000`,
+`rev_18000`) are number rings without words, so a game in another language takes them here from the disc's first pack that has
+them (`race::find_dial_face`). `gt4tool tables <disc> survey` makes the sites from candidate code, and `gt4tool tables <disc>
 find` looks for a survey's sites in another disc's program.
 
 ## Screen units
