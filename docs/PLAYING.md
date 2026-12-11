@@ -192,6 +192,8 @@ fps_resolution = off     ; on: the frame rate counter shows the 3D resolution to
 gamma = 1.00             ; 0.50 .. 2.00
 msaa = 4                 ; 1 | 2 | 4 | 8
 anisotropy = 4           ; 1 | 2 | 4 | 8 | 16
+texture_compression = off ; on: large textures without transparency (mod cars, texture packs) in a quarter of the video memory
+                         ;   (tried on the GPU first: one that draws them wrong keeps them uncompressed)
 render_scale = auto      ; auto | 0.5 .. 4.0
 dynamic_resolution = off ; on | off
 menu_models = screen     ; screen (at the 3D resolution) | console (640x448)
