@@ -544,7 +544,7 @@ private:
             if (online_start_ && !net::lobby().active() && runtime_->finished() && !runtime_->race_request() && runtime_->wanted_project() == "arcade")
                 return menu::autosave(*runtime_), stop();
             // Started again from the saved games' page: without the opening movie.
-            if (skip_opening_ && !runtime_->finished() && runtime_->current_page() && runtime_->current_page()->name == "MovieRoot") skip_opening_ = false, runtime_->key(menu::Key::Start);
+            if (skip_opening_ && !runtime_->finished() && runtime_->current_page() && runtime_->current_page()->name == "MovieRoot") skip_opening_ = !runtime_->key(menu::Key::Start);
             // The saved games' page (the title's Save Game, Prologue's save and load items).
             if (runtime_->take_saves_asked()) {
                 SavesHooks hooks;

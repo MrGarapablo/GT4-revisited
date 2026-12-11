@@ -117,6 +117,7 @@ struct RaceHud::Impl {
         float w = 0, h = 0;
     };
     SDL_Renderer* r = nullptr;
+    gt3r::Vfs* vfs = nullptr;
     gt3r::text::FontFile fonts;
     std::map<std::string, const gt3r::text::LatinFont*> font_by_name;
     std::map<std::pair<const gt3r::text::LatinFont*, int>, SDL_Texture*> atlases;
@@ -183,25 +184,29 @@ struct RaceHud::Impl {
         auto it = pictures.find(name);
         if (it != pictures.end()) return it->second;
         Picture p;
-        if (pack) {
-            if (const menu::ImagePack::Entry* e = pack->find("image/" + name + ".png")) {
-                try {
-                    const Bytes set = pack->read(*e);
-                    const gt3r::Tex1 tex = gt3r::Tex1::parse(set);
-                    if (!tex.textures.empty()) {
-                        gt3r::GsMemory gs;
-                        tex.upload(set, gs);
-                        auto replacement = gt3r::texture_pack::pcsx2_ui_picture(tex, gs, 0);
-                        const gt3r::Tex1::Image img = replacement ? std::move(*replacement) : tex.decode(gs, 0);
-                        p.texture = make_texture(img);
-                        p.w = float(img.layout_width()), p.h = float(img.layout_height());
-                    }
-                } catch (const std::exception& e2) {
-                    LOG_WARN("Race display: picture %s: %s", name.c_str(), e2.what());
-                }
+        try {
+            if (!pack) {
+            } else if (const menu::ImagePack::Entry* e = pack->find("image/" + name + ".png")) p = read_picture(pack->read(*e));
+            else if (name.starts_with("rev_") || name.starts_with("speed_")) {
+                // (A dial's face this language's pack lacks: Japan's disc has them all in JP/ and TW/ alone.)
+                if (const std::optional<Bytes> set = race::find_dial_face([this](const std::string& path) { return vfs->read(path); }, name)) p = read_picture(*set);
             }
+        } catch (const std::exception& e) {
+            LOG_WARN("Race display: picture %s: %s", name.c_str(), e.what());
         }
         return pictures.emplace(name, p).first->second;
+    }
+    Picture read_picture(ByteSpan set) {
+        Picture p;
+        const gt3r::Tex1 tex = gt3r::Tex1::parse(set);
+        if (tex.textures.empty()) return p;
+        gt3r::GsMemory gs;
+        tex.upload(set, gs);
+        auto replacement = gt3r::texture_pack::pcsx2_ui_picture(tex, gs, 0);
+        const gt3r::Tex1::Image img = replacement ? std::move(*replacement) : tex.decode(gs, 0);
+        p.texture = make_texture(img);
+        p.w = float(img.layout_width()), p.h = float(img.layout_height());
+        return p;
     }
 
     // A picture over a rectangle of the canvas, tinted (0x80 neutral); `part`: the left part of it.
@@ -370,6 +375,7 @@ struct RaceHud::Impl {
 RaceHud::RaceHud(App& app, ByteSpan gtcm) : impl_(std::make_unique<Impl>()) {
     Impl& m = *impl_;
     m.r = app.renderer();
+    m.vfs = app.vfs();
     try {
         // The system font and the double-byte font by the program's region (0x108CB8, 0x108D80): Korea's kr_system.fnt and
         // kr_race.kf; every Prologue's system.fnt (its movies' sw_16, sw_20: the name entry's letters).

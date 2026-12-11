@@ -14,6 +14,7 @@
 #include "gt4r/race/exhaust_flames.h"
 #include "gt4r/race/driver_figure.h"
 #include "gt4r/race/mod_car_body.h"
+#include "gt4r/race/picture_scale.h"
 #include "gt4r/race/reflection_streaks.h"
 #include "gt4r/race/simulation.h"
 #include "race/hood_camera.h"
@@ -64,6 +65,27 @@ Gt3NearWheels gt3_near_wheels(ByteSpan car_file, ByteSpan menu_file, const gt3r:
 void gt3_hub_to_wheel(gt3r::scene::Model& m, bool right, float width, float rim_radius);
 // The bonnet camera's seats on a body (engine race/hood_camera.h), from its nearest level.
 gt3r::race::HoodCameraProfile hood_camera_profile(const gt3r::scene::Model& body, float wheelbase);
+
+// A wheel's brake parts and rotor glow in draw order: the car's program draws the opaque rotor
+// and caliper back, then the additive rotor glow (no depth write), then the caliper's blended
+// face (also no depth write) over the glow. Emitting the glow first and joining the brake parts
+// into one in-order run puts the opaque parts' depth first, then the glow, then the caliper.
+inline void add_brake_items(std::vector<render::DrawItem>& items, const render::GpuModel* brake, const render::GpuModel* glow,
+                            float glow_alpha, const render::Mat4& frame, int lod) {
+    const bool have_glow = glow_alpha > 0 && glow != nullptr;
+    if (have_glow) {
+        render::DrawItem it{glow, frame, lod};
+        add_before_multiply(it, glow_alpha);
+        it.in_order = true;
+        items.push_back(it);
+    }
+    if (brake) {
+        render::DrawItem it{brake, frame, lod};
+        it.in_order = true;
+        it.in_order_join = have_glow;
+        items.push_back(it);
+    }
+}
 
 class CarVisual {
 public:
@@ -327,6 +349,7 @@ private:
     render::Vec3 lod_centre_{0, 0, 0}; // the body program's level switch (0x07): its centre and size
     float lod_size_ = 0;
     std::array<bool, 4> body_shown_{true, true, true, true}; // per level: the body draws shapes there
+    bool own_body_ = false; // a mod's body of its own (a glTF), not the model's
     // Per wheel: whether the body's program draws it (calls 11 + wheel), and the program's matrix there (body frame).
     std::array<bool, 4> wheel_drawn_{true, true, true, true};
     std::array<render::Mat4, 4> wheel_program_{};

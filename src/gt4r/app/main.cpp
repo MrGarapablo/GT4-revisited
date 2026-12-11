@@ -5,6 +5,7 @@
 #include "gt4r/app/app.h"
 #include "gt3r_version.h"
 #include "gt4r_version.h"
+#include "net/join_link.h"
 
 #include <SDL3/SDL_main.h>
 
@@ -36,6 +37,9 @@ void to_console() {
 } // namespace
 
 SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
+    // GT4 Revisited's join links (the engine's net/join_link.h): gt4r://join/<CODE>, and the local port the running copy
+    // takes them on (beside the LAN's 47634..47637).
+    gt3r::net::set_join_link_config({"gt4r", 47628});
     for (int i = 1; i < argc; ++i)
         if (!std::strcmp(argv[i], "--version")) {
             to_console();
@@ -57,6 +61,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
                         "                      (\"Session code: ABCD-EFGH\"; hosted by address when no relay\n"
                         "                      server is set)\n"
                         "  --join <code>       start in Online battle joining the session with this code\n"
+                        "  gt4r://join/<code>  the same, as a link (?server=<relay>: through that relay server)\n"
                         "  --shot <out.png>    save a picture of one frame, then quit\n"
                         "  --shot-frame <n>    which frame --shot saves (default 30); with --shot a frame\n"
                         "                      is a 60th of a second, held to that pace (--fast: not held;\n"
@@ -91,6 +96,9 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
                         "  --version           the version, then quit\n");
             return SDL_APP_SUCCESS;
         }
+    // A join link when a copy is already running: that copy opens it, and this one ends here.
+    for (int i = 1; i < argc; ++i)
+        if (gt3r::net::is_join_link(argv[i]) && gt3r::net::hand_over_join_link(argv[i])) return SDL_APP_SUCCESS;
     auto* app = new App();
     *state = app;
     return app->init(argc, argv) ? SDL_APP_CONTINUE : SDL_APP_FAILURE;

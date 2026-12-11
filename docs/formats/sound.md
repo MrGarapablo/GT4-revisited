@@ -388,7 +388,9 @@ to `""` when omitted (`mRootWindow` ctor 0x232E00). The root window's own code (
 group plays on when it is the one playing, starts otherwise, `keep` leaves the music alone, and
 `""` stops sequenced music (advancing its group to the next piece, while leaving streams
 untouched — so opening `GetCarRoot` after buying a car stops the map music before `old_buy`
-plays, and returning to the map plays the next track). 49 of the US disc's 215 pages name one (`gt4tool sound <disc> pages`):
+plays, and returning to the map plays the next track). It does so after the page's `onInitialize` and
+just before it lets a waiting transition come in (0x24D328), so behind a transition the last page's
+music goes on until the new page shows (✔ recordings of the original's map and GT Auto). 49 of the US disc's 215 pages name one (`gt4tool sound <disc> pages`):
 
 | Group | Pages |
 |---|---|
