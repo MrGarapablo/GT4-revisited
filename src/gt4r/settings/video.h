@@ -23,6 +23,7 @@
 //   loading_page = quick     ; quick | original: the pages between menu projects and before a race
 //   texture_packs = on       ; off: the game's own textures
 //   car_detail = original    ; original: the game's | high: more than that while the frame rate holds | full: every car's nearest model
+//   generate_mod_lods = off  ; on: auto-generate LOD 1/2 for single-LOD high-poly .glb mod cars when car_detail is original or high
 //   showroom_wheels = on     ; on: cars up close in races get the car menus' rims and tires (phones and tablets: off)
 
 #include "platform/aspect.h"
@@ -58,6 +59,7 @@ struct Video {
     // loads; off: the race models' (a picture on a disc for the rim).
     bool showroom_wheels = !gt3r::platform::is_mobile();
     CarDetail car_detail = CarDetail::Original; // (taken at each picture)
+    bool generate_mod_lods = false; // (auto-generate LOD 1/2 for single-LOD high-poly .glb mod cars; taken as a race loads)
     int msaa = gt3r::platform::default_msaa(gt3r::platform::is_mobile()), anisotropy = 4;
     std::optional<float> render_scale; // none: automatic
     float gamma = 1.0f;
