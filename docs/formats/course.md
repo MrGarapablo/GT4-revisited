@@ -427,7 +427,9 @@ that joins the list is dithered in over 0.6 s and one that leaves is dithered ou
 a photo's pictures take the list whole). The lists were made for GT4's 4:3 picture at 640 x 448; our wider pictures (16:9 and
 wider, at full resolution) show models at the sides and at a distance that the original's view never showed switching, so an
 instant switch pops in far more visibly than on the console. For up to 0.6 s after a switch a leaving model can still show,
-fading, where GT4 has already dropped it; a settled view draws exactly the list. Checked by picture from the original's eye in
+fading, where GT4 has already dropped it; a settled view draws exactly the list. The cars' reflection picture (slot 6's lists)
+fades the same way, blended by weight instead of dithered: a dither's pixels are that picture's, 128 a face, and show as dots on
+the paint. Checked by picture from the original's eye in
 `07-courses/state_grand_canyon_chase` (`eye=`): the ridge, the trees and the far camper vans as the original's. Which
 lists belong to which view, from the draw routines:
 

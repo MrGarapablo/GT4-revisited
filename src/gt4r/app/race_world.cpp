@@ -190,6 +190,7 @@ struct RaceWorld::Impl {
     // What each of the screen's views keeps from picture to picture: the race's one view, or a split screen's two.
     struct ViewState {
         gt3r::race::SceneryFade fade; // the scenery models it draws (GT4's list, models coming and going dithered: docs/formats/course.md "Visibility lists")
+        gt3r::race::SceneryFade env_fade; // the cars' reflection picture's, the same way (docs/formats/course.md "Visibility lists")
         std::unique_ptr<render::View3D> view, mirror;
         bool env_ready = false;
         int frame = 0;
@@ -2084,7 +2085,7 @@ RaceWorld::Scene RaceWorld::collect(std::span<const race::CarState> cars, const 
         m.env_items.clear();
         const RVec at{me.position.x, me.position.y + 0.8f, me.position.z};
         const render::Mat4 sky_rot = render::rotate_x(env.sky_pitch * kPi / 180) * render::rotate_y(env.sky_yaw * kPi / 180);
-        if (course_->add_env_items(m.env_items, at, sky_rot)) {
+        if (course_->add_env_items(m.env_items, at, sky_rot, &v.env_fade, photo ? gt3r::race::SceneryFade::kSeconds : kStep)) {
             race::light_at_picture_scale(m.env_items, 0, scale);
             render::DrawOptions eo = draw_options(*course_, far, !app_.db()->prologue());
             race::draw_below_picture_scale(eo, scale);
