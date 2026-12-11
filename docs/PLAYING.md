@@ -217,6 +217,8 @@ device =                 ; an output device's name; empty: the system's
 music_volume = 1.00
 effects_volume = 1.00
 rear_cue = on            ; on | off
+interpolation = gaussian ; gaussian (the console's) | cubic | sinc (clearest, about 4x the mixing work per sound)
+voices = 46              ; sounds at once: 46 (the console's) up to 256; only sounds playing cost mixing time
 [music]
 folder =                 ; empty: the data folder's music/
 source = yours           ; game | yours | both (unset: yours, the game's until a song is found)
