@@ -215,7 +215,7 @@ public:
         for (const Over& o : over) {
             set_clip(whole);
             m_ = o.m;
-            widget(*o.live, o.parent, o.opacity, whole, o.state, o.layout_parent);
+            widget(*o.live, o.parent, o.opacity, whole, o.state);
         }
         SDL_SetRenderClipRect(r_, nullptr);
     }
@@ -318,12 +318,15 @@ private:
         const SDL_BlendMode blend = add ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND;
         // Convert un-animated page width (640-wide canvas) to 480-wide UI units so widening never depends on
         // offscreen target pixel scale (transitions, car fades) or zoom/bounce animation.
-        const float layout_w = (base_w >= 0 ? base_w : at.w) * (shape::kPageWidth / 640.0f);
-        // (A pack's icon drawn wider: its art on the disc's, not only its middle.)
-        if (const float f = widen && !uv ? shape::factor(t, at.w, layout_w) : 1.0f; f != 1.0f) {
+        float layout_w = (base_w >= 0 ? base_w : at.w) * (shape::kPageWidth / 640.0f);
+        // A pack's picture is drawn wider when its art is narrow against the disc's, whatever its size (not a plate or a background
+        // that fills its box as the disc's does), and then with its art on the disc's, not only its middle.
+        if (widen && shape::g_widen) {
             const auto disk = disk_places_.find(img);
-            if (const menu::PicturePlace* place = disk != disk_places_.end() ? &disk->second : project_ ? project_->place(img) : nullptr)
-                at.x += place->move(f) * at.w;
+            if (const menu::PicturePlace* place = disk != disk_places_.end() ? &disk->second : project_ ? project_->place(img) : nullptr) {
+                widen = place->narrow, layout_w = 0;
+                if (widen && !uv) at.x += place->move(shape::factor(t, 0, 0)) * at.w;
+            }
         }
         if (m_.identity() && !uv && !corners && at.w >= 0 && at.h >= 0) {
             SDL_SetTextureColorMod(t, tint.r, tint.g, tint.b);
@@ -407,7 +410,7 @@ private:
                     if (auto replacement = gt3r::texture_pack::pcsx2_ui_picture(set, gs, 0)) {
                         if (!fonts_.count("hn_14"))
                             for (u32& c : replacement->rgba) c = (c & 0x00ffffffu) | ((c >> 24) * 63 / 128) << 24;
-                        const std::optional<menu::PicturePlace> place = menu::PicturePlace::of_icon(*replacement, set, gs);
+                        const std::optional<menu::PicturePlace> place = menu::PicturePlace::of_wide(*replacement, set, gs);
                         slot = std::make_unique<gt3r::Tex1::Image>(std::move(*replacement));
                         if (place) disk_places_.emplace(slot.get(), *place);
                     } else {
@@ -921,19 +924,14 @@ private:
     }
 
     // A face is drawn in its parent's state, any other widget in its own (0x231508), shown by its condition (0x265DC8).
-    void widget(const LiveWidget& live, const Rect& parent, float opacity, const Rect& clip, int parent_state,
-                std::optional<Rect> layout_parent = std::nullopt) {
+    void widget(const LiveWidget& live, const Rect& parent, float opacity, const Rect& clip, int parent_state, bool on_plate = false) {
         const Widget& w = live.data;
         const int state = menu::drawn_state(live, parent_state) | forced_;
         if (w.has("visible") && w.number("visible") == 0) return;
         if (!menu::state_shows(state, int(w.number("visible_condition")), int(w.number("visible_compare")))) return;
-        const Rect lp = layout_parent.value_or(parent);
         Rect at = parent;
-        Rect base_at = lp;
-        if (const std::optional<Rect> g = w.rect("geometry")) {
-            at = {parent.x + g->x, parent.y + g->y, g->w, g->h};
-            base_at = {lp.x + g->x, lp.y + g->y, g->w, g->h};
-        }
+        if (const std::optional<Rect> g = w.rect("geometry")) at = {parent.x + g->x, parent.y + g->y, g->w, g->h};
+        const Rect base_at = at;
         opacity *= std::clamp(w.number("opacity", 1), 0.0f, 1.0f);
         if (opacity <= 0) return;
         // A widget made larger (a move actor's, a list's chosen row) grows about its middle.
@@ -999,8 +997,7 @@ private:
                 fill({640, at.y, beside, at.h}, black, face, false);
                 set_clip(clip);
             }
-            const bool widen = t == "ImageFace" && shape::fits_parent(base_at.x, base_at.w, lp.x, lp.w);
-            image(w.text("image_path"), at, colors, face, add, has_uv ? uv : nullptr, w.number("from_disk") != 0, chunk, base_at.w, widen);
+            image(w.text("image_path"), at, colors, face, add, has_uv ? uv : nullptr, w.number("from_disk") != 0, chunk, base_at.w, !on_plate);
         }
         else if (t == "FrameImageFace") frame(w, at, colors, face, add);
         else if (t == "ToolTipFace" && w.number("detached") == 0 && w.text("value").empty() && w.text("text").empty() && !w.has("key")) {
@@ -1045,12 +1042,23 @@ private:
             set_clip(inner);
         }
         const bool open_menu = t == "OptionMenu" && w.number("is_popuped") != 0;
+        // A texture pack's plate (a picture that fills its box, not drawn wider): the pictures over it are drawn to match it, the
+        // A-spec and B-spec over an event ticket's. Not the whole page's background.
+        std::optional<Rect> plate;
         for (const auto& c : live.children) {
             if (open_menu && c->name == "popup") {
-                over_.push_back({c.get(), at, base_at, opacity, state, m_});
+                over_.push_back({c.get(), at, opacity, state, m_});
                 continue;
             }
-            widget(*c, at, opacity, inner, state, base_at);
+            bool over = false;
+            if (shape::g_widen && c->data.type == "ImageFace") {
+                Rect r = at;
+                if (const std::optional<Rect> g = c->data.rect("geometry")) r = {at.x + g->x, at.y + g->y, g->w, g->h};
+                over = plate && r.x >= plate->x - 1 && r.y >= plate->y - 1 && r.x + r.w <= plate->x + plate->w + 1 && r.y + r.h <= plate->y + plate->h + 1;
+                if (const std::string path = c->data.text("image_path"); !path.empty() && c->data.number("from_disk") == 0 && r.w < 640)
+                    if (const menu::PicturePlace* place = project_->place(project_->image(page_, path)); place && !place->narrow) plate = r;
+            }
+            widget(*c, at, opacity, inner, state, over);
         }
         if (clips) set_clip(clip);
     }
@@ -1058,7 +1066,6 @@ private:
     struct Over {
         const LiveWidget* live;
         Rect parent;
-        Rect layout_parent;
         float opacity;
         int state;
         Affine m;

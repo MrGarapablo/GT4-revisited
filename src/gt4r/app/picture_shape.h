@@ -4,11 +4,13 @@
 // for a TV that stretches the console's 4:3 picture to 16:9 has some pictures squeezed across by 3/4 (its picture 4/3 wider in
 // shape than the disc's) and others at their own shape. Each squeezed picture is drawn 4/3 wider about its middle, or about a
 // text line's anchor (the left, middle or right its alignment gives) so a line's glyphs keep their places to each other; the
-// page, the 3D views and every other picture stay as they are. Pictures a third of the page wide or more (backgrounds, panels)
-// keep their place on the page. The race's menu movies (pause, pit, results, Race Monitor) keep their shapes' outlines: a
+// page, the 3D views and every other picture stay as they are. A menu page's picture is drawn wider when its art is narrow
+// against the disc's (menu/picture_place.h); elsewhere pictures a third of the page wide or more (backgrounds, panels) keep
+// their place on the page. The race's menu movies (pause, pit, results, Race Monitor) keep their shapes' outlines: a
 // picture filling a shape fills it at the movie's size, as the plain shapes beside it are.
 
 #include "formats/tex1.h"
+#include "gt4r/menu/picture_place.h"
 
 #include <SDL3/SDL_render.h>
 
@@ -17,14 +19,6 @@
 #include <limits>
 
 namespace gt4r::shape {
-
-// 4/3 when `img` (a mod's picture) is 4/3 wider in shape than the disc's it stands for (its layout size), else 1.
-inline float squeeze_of(const gt3r::Tex1::Image& img) {
-    const double lw = img.layout_width(), lh = img.layout_height();
-    if (!img.width || !img.height || lw <= 0 || lh <= 0) return 1.0f;
-    const double r = (double(img.width) / lw) / (double(img.height) / lh);
-    return r > 1.2 && r < 1.45 ? 4.0f / 3.0f : 1.0f;
-}
 
 inline constexpr const char* kSqueezeProperty = "gt4r.squeeze";
 inline void mark(SDL_Texture* t, float squeeze) {
@@ -56,14 +50,6 @@ private:
 inline float factor_of(float s, float width) {
     if (s == 1.0f || (std::isnan(g_anchor) && std::fabs(width) * 3 >= kPageWidth)) return 1.0f;
     return s;
-}
-// Whether a picture of width `w` at `x` stays inside its parent `[parent_x, parent_x + parent_w]` when widened by `s`
-// about its middle. Menu boxes, overlays, tiles and tight-fitted icons (ticket stubs, A/B-spec overlays, trophy slots,
-// header Cr. icon) stay at their layout box instead of spilling over adjacent elements or parent borders.
-inline bool fits_parent(float x, float w, float parent_x, float parent_w, float s = 4.0f / 3.0f) {
-    if (w <= 0 || parent_w <= 0 || s <= 1.0f) return true;
-    const float pad = w * (s - 1.0f) * 0.5f;
-    return x - pad >= parent_x - 0.5f && x + w + pad <= parent_x + parent_w + 0.5f;
 }
 // `layout_width`: the picture's un-animated width in 480-wide page units (< 0: use the drawn width).
 // Menu pages drawn into a screen-pixel target (transitions, car fades) or scaled by an actor pass their

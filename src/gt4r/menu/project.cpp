@@ -71,7 +71,7 @@ const gt3r::Tex1::Image* decode(std::optional<ImagePack>& pack, std::map<std::st
         if (auto replacement = gt3r::texture_pack::pcsx2_ui_picture(set, gs, 0)) {
             if (face_alpha)
                 for (u32& c : replacement->rgba) c = (c & 0x00ffffffu) | ((c >> 24) * 63 / 128) << 24;
-            const std::optional<PicturePlace> place = PicturePlace::of_icon(*replacement, set, gs);
+            const std::optional<PicturePlace> place = PicturePlace::of_wide(*replacement, set, gs);
             slot = std::make_unique<gt3r::Tex1::Image>(std::move(*replacement));
             if (place) places.emplace(slot.get(), *place);
         } else {
