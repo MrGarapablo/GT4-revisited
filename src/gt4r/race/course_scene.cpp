@@ -461,7 +461,8 @@ void CourseScene::add_after_items(std::vector<render::DrawItem>& items) const {
     items.push_back(it);
 }
 
-bool CourseScene::add_env_items(std::vector<render::DrawItem>& items, const render::Vec3& eye, const render::Mat4& sky_rotation) const {
+bool CourseScene::add_env_items(std::vector<render::DrawItem>& items, const render::Vec3& eye, const render::Mat4& sky_rotation, gt3r::race::SceneryFade* fade,
+                                float dt) const {
     if (!env_scenery_ && !env_sky_) return false;
     if (env_sky_) {
         render::DrawItem it{env_sky_.get(), render::translate(eye) * sky_rotation, 0};
@@ -471,9 +472,21 @@ bool CourseScene::add_env_items(std::vector<render::DrawItem>& items, const rend
     if (env_scenery_) {
         render::DrawItem it{env_scenery_.get(), {}, 0};
         it.nodes = env_vis_.visible(eye.x, eye.y, eye.z);
+        if (fade) fade->update(it.nodes, eye, dt), it.nodes = fade->solid();
         it.in_order = true;
         it.sphere_map = true;
         items.push_back(it);
+        if (fade)
+            for (const gt3r::race::SceneryFade::Group& g : fade->faded()) {
+                if (g.nodes.empty()) continue;
+                // Blended, not dithered as the view's own (DrawItem::fade): the dither's pixels are the 128-pixel picture's, dots
+                // several pixels wide on the paint.
+                render::DrawItem part{env_scenery_.get(), {}, 0};
+                part.nodes = &g.nodes;
+                part.alpha = g.weight;
+                part.sphere_map = true;
+                items.push_back(part);
+            }
     }
     return true;
 }

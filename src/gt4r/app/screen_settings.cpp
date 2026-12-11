@@ -309,7 +309,6 @@ private:
 
         rows_.choice("Car detail in races", {"Original", "High", "Full"}, size_t(v.car_detail),
                      [set](size_t i) { set([&](auto& n) { n.car_detail = settings::CarDetail(i); }); });
-        rows_.choice("Reflection quality", {"Original", "High"}, v.sharp_reflections, [set](size_t i) { set([&](auto& n) { n.sharp_reflections = i == 1; }); });
         rows_.choice("Showroom wheels in races", {"Off", "On"}, v.showroom_wheels, [set](size_t i) { set([&](auto& n) { n.showroom_wheels = i == 1; }); });
         rows_.choice("Loading pages", {"Quick", "Original"}, !v.quick_loading, [set](size_t i) { set([&](auto& n) { n.quick_loading = i == 0; }); });
 
@@ -359,6 +358,15 @@ private:
             if (audio::AppSound* sound = a->sound()) sound->menu().play("ok");
         });
         rows_.choice("Sounds behind you", {"Plain stereo", "As the console sends them, for a surround decoder"}, s.rear_cue, [set](size_t i) { set([&](auto& n) { n.rear_cue = i == 1; }); });
+        rows_.choice("Sample interpolation", {"PS2 (Gaussian)", "Cubic", "Sinc (clearest, more CPU)"}, size_t(std::clamp(s.interpolation, 0, 2)),
+                     [set](size_t i) { set([&](auto& n) { n.interpolation = int(i); }); });
+        {
+            static constexpr int kLimits[] = {gt3r::VoiceMixer::kVoices, 64, 96, 128, gt3r::VoiceMixer::kMaxVoices};
+            size_t li = 0;
+            for (size_t k = 0; k < 5; ++k)
+                if (kLimits[k] <= s.voices) li = k;
+            rows_.choice("Sounds at once", {"46 (PS2)", "64", "96", "128", "256"}, li, [set](size_t i) { set([&](auto& n) { n.voices = kLimits[i]; }); });
+        }
         your_music(app);
     }
 
