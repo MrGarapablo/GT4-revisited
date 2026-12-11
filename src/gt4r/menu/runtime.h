@@ -184,8 +184,8 @@ public:
     void update();
     // A press of a pad button: queued for the event thread.
     unsigned directions_held = 0; // what the app's directions were last frame (bits: up, down, left, right): a press of one still held is a repeat
-    // `repeat`: the key is held since an earlier press of it.
-    void key(Key k, bool repeat = false);
+    // `repeat`: the key is held since an earlier press of it. False when the scripts take no keys now: it is dropped.
+    bool key(Key k, bool repeat = false);
     // A press of `k` queued and not yet dealt with taken back: whether there was one.
     bool take_key(Key k);
     bool key_repeated() const { return key_repeated_; } // of the key being dealt with
@@ -366,6 +366,8 @@ private:
     void dispatch_key(Key pressed, const std::shared_ptr<LiveWidget>& to = nullptr);
     void dispatch_release(Key k, const std::shared_ptr<LiveWidget>& to = nullptr);
     bool keys_taken();
+    bool page_hidden();
+    void step_page_music();
     bool held() const;
     Pad pad_, pad_last_;
     void navigate(Key k);
@@ -398,6 +400,7 @@ private:
     std::vector<std::weak_ptr<script::Heap>> actors_;
     std::vector<std::shared_ptr<Object>> watchers_;
     std::deque<std::shared_ptr<Object>> due_watchers_;
+    std::vector<std::string> page_music_; // the opened pages' music, not asked for yet (step_page_music)
     u64 watchers_turn_ = ~u64(0); // the frame whose loop turn has stepped the watchers
     std::deque<std::string> log_;
     std::vector<SoundCall> sounds_;

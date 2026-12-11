@@ -268,3 +268,28 @@ TEST(drawn_car_keeps_its_tires_under_the_arches) {
     CHECK(over > 0);
     CHECK(worst_drawn < 1e-4);
 }
+
+// Brake parts and rotor glow draw in one in-order run: the opaque rotor and caliper back write
+// depth first, then the additive rotor glow draws before the blended caliper face (which writes
+// no depth and must cover the glowing rotor rather than have the glow added over it).
+TEST(drawn_car_brake_caliper_over_glow) {
+    const auto* brake = reinterpret_cast<const gt3r::render::GpuModel*>(uintptr_t(0x1000));
+    const auto* glow = reinterpret_cast<const gt3r::render::GpuModel*>(uintptr_t(0x2000));
+    const gt3r::render::Mat4 frame{};
+
+    // Hot rotor: glow precedes brake parts, joined into a single in-order run so View3D draws
+    // brake opaque -> glow additive -> brake blended (caliper).
+    std::vector<gt3r::render::DrawItem> items;
+    race::add_brake_items(items, brake, glow, 0.75f, frame, 0);
+    CHECK(items.size() == 2);
+    if (items.size() == 2) {
+        CHECK(items[0].model == glow && items[0].in_order && !items[0].in_order_join && std::fabs(items[0].alpha * float(items[0].pre_fix) / 128.0f - 0.75f) < 1e-6f);
+        CHECK(items[1].model == brake && items[1].in_order && items[1].in_order_join && items[1].alpha == 1.0f);
+    }
+
+    // Cold rotor: only the brake parts are emitted, in-order before the wheel's blended spokes.
+    items.clear();
+    race::add_brake_items(items, brake, glow, 0.0f, frame, 1);
+    CHECK(items.size() == 1);
+    if (items.size() == 1) CHECK(items[0].model == brake && items[0].in_order && !items[0].in_order_join && items[0].lod == 1);
+}
