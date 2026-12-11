@@ -24,6 +24,7 @@
 //   texture_packs = on       ; off: the game's own textures
 //   car_detail = full        ; original: the game's | high: more than that while the frame rate holds | full: every car's nearest model
 //                            ; (phones and tablets: high)
+//   generate_mod_lods = off  ; on: auto-generate LOD 1/2 for single-LOD high-poly .glb mod cars when car_detail is original or high
 //   reflections = high       ; high: the road's and the cars' reflection pictures at the 3D resolution, the cars' to 600 m,
 //                            ; the cars' cube blurred to half the original's softness (View3D::render_env_cube)
 //                            ; | original: the game's sizes, the cars' to 200 m
@@ -66,6 +67,7 @@ struct Video {
     // each picture.)
     bool sharp_reflections = !gt3r::platform::is_mobile(); // (High on computers, Original on phones and tablets)
     CarDetail car_detail = gt3r::render::default_car_detail(gt3r::platform::is_mobile()); // (taken at each picture)
+    bool generate_mod_lods = false; // (auto-generate LOD 1/2 for single-LOD high-poly .glb mod cars; taken as a race loads)
     int msaa = gt3r::platform::default_msaa(gt3r::platform::is_mobile()), anisotropy = 4;
     std::optional<float> render_scale; // none: automatic
     float gamma = 1.0f;

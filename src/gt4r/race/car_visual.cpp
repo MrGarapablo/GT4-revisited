@@ -314,17 +314,18 @@ render::Vec3 fit_point(const gt3r::BodyFit& f, render::Vec3 p) {
     return p;
 }
 
-// A mod's body of its own in place of the model's (a glTF: origin on the ground, the car facing +z, metres; the loader turns
-// it to this frame), moved down to the body frame's height (the ride height above the road: car_pose.cpp body_matrix), drawn
-// at the nearest level for every distance. Its reflection passes weighed as the model's own paint's are: the course's
-// factors, as GT4 draws a car (weigh_reflections).
-scene::Model own_body(const ModCarBody& b, const CarSpec& spec, const std::string& name) {
+// A mod's body of its own in place of the model's (a glTF: origin on the ground, the car facing +z, meters; the loader turns
+// it to this frame), moved down to the body frame's height (the ride height above the road: car_pose.cpp body_matrix). Keeps
+// any modder-authored LOD 0/1/2 nodes and generates LOD 1/2 automatically for single-LOD high-poly bodies. Its reflection
+// passes are weighed as the model's own paint's are: the course's factors, as GT4 draws a car (weigh_reflections).
+scene::Model own_body(const ModCarBody& b, const CarSpec& spec, const std::string& name, bool generate_lods) {
     gt3r::GlbOptions go;
     go.paint = b.paint;
+    go.generate_lods = generate_lods;
     scene::Model m = gt3r::load_glb(*b.glb, go, name + "/own");
     const float down = 0.5f * (spec.ride_height[0] + spec.ride_height[1]) + b.lower;
     for (scene::Mesh& mesh : m.meshes) {
-        mesh.lod = 0;
+        if (mesh.lod < 0) mesh.lod = 0;
         for (scene::Vertex& v : mesh.vertices) v.pos[1] -= down;
         for (scene::Primitive& p : mesh.primitives)
             if (p.flags & scene::kEnvironmentMap) {
@@ -495,7 +496,7 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
     const ModCarBody* mod = opt.mod_body.get();
     std::optional<scene::Model> own;
     if (mod && mod->glb) try {
-            own = own_body(*mod, spec, name);
+            own = own_body(*mod, spec, name, opt.generate_mod_lods);
             moving_.reset(); // (the model's moving parts are its body's)
             own_body_ = true;
         } catch (const std::exception& e) {
@@ -531,8 +532,11 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
                 lods_ = std::max(lods_, mesh.lod + 1);
                 if (mesh.lod >= 0 && mesh.lod < int(triangles.size())) triangles[size_t(mesh.lod)] += mesh.indices.size() / 3;
             }
-            for (size_t l = 0; l < triangles.size(); ++l) body_shown_[l] = draws_body(int(triangles[l]), int(triangles[0]));
-            occluder_.add(m);
+            if (own) far_wheel_face_ = false; // a mod .glb does not bake wheels into LOD 2
+            for (size_t l = 0; l < triangles.size(); ++l)
+                body_shown_[l] = own ? (triangles[l] > 0) : draws_body(int(triangles[l]), int(triangles[0]));
+            const int occluder_lod = (own && triangles[0] > 20000 && triangles[1] > 0) ? 1 : 0;
+            occluder_.add(m, occluder_lod);
             occluder_.build();
             if (opt.hood_profile) hood_ = hood_camera_profile(m, spec.wheelbase);
             if (!opt.showroom_car.empty()) rim_cover_.add(body_cover(m)), rim_cover_.build(); // (the rims the body hides: rim_hidden)
