@@ -11,6 +11,7 @@
 #include "gt4r/app/game_area.h"
 #include "gt4r/app/menu_image_key.h"
 #include "gt4r/app/picture_shape.h"
+#include "gt4r/menu/picture_place.h"
 #include "gt4r/app/loading_timing.h"
 #include "gt4r/disc/disc.h"
 #include "gt4r/formats/model/car_model.h"
@@ -87,17 +88,6 @@ TEST(settings_mod_squeezed_for_16_9) {
     // un-animated page width is small, and a wide panel shrunk during a transition stays un-widened.
     CHECK_EQ(shape::factor_for(k, 202.5f, 67.5f), k);
     CHECK_EQ(shape::factor_for(k, 100.0f, 207.75f), 1.0f);
-    // Menu boxes, overlays, and tight-fitted icons whose 4/3 widened bounds overflow their parent keep their box,
-    // while standalone logos with horizontal room inside their parent still widen.
-    CHECK(!shape::fits_parent(339, 46, 339, 46));   // EventHallRoot TicketStubShort/ticket_short
-    CHECK(!shape::fits_parent(343, 112, 339, 258)); // EventHallRoot TicketStubLong/long_A (overflows left)
-    CHECK(!shape::fits_parent(343, 38, 339, 46));   // EventHallRoot TicketStubShort/short_A
-    CHECK(!shape::fits_parent(2, 212, 0, 212));     // EventHallRoot RecordUnit_5/record_5
-    CHECK(!shape::fits_parent(7, 36, 3, 40));       // EventHallRoot Stage_1/trophy
-    CHECK(!shape::fits_parent(390, 22, 390, 140));  // Header Money/Cr2 (flush left next to amount)
-    CHECK(shape::fits_parent(440, 170, 0, 640));    // CourseRoot track logo
-    CHECK(shape::fits_parent(395, 210, 0, 640));    // CarViewRoot car logo
-    CHECK(shape::fits_parent(256, 128, 0, 640));    // TopRoot GT4 logo
     // Two pictures with identical pixels/size but different original disc aspect ratios must not share a texture cache entry.
     gt3r::Tex1::Image img_a, img_b;
     img_a.width = img_b.width = 256, img_a.height = img_b.height = 96;
@@ -115,6 +105,45 @@ TEST(settings_mod_squeezed_for_16_9) {
         shape::widen(shape::factor_of(k, g.w), g);
         CHECK(std::fabs(g.x - 140) < 1e-4f && std::fabs(g.w - 20) < 1e-4f);
     }
+}
+
+// A pack's icon drawn narrow off its middle (the credits icon: its right edge kept beside the digits), drawn wider, lies on the
+// disc's; art already in the disc's place, and art of another shape, stay.
+TEST(settings_pack_icon_place) {
+    const auto picture = [](u32 w, u32 h, u32 x0, u32 y0, u32 x1, u32 y1) {
+        gt3r::Tex1::Image img;
+        img.width = w, img.height = h, img.original_width = img.original_height = 22;
+        img.rgba.assign(size_t(w) * h, 0); // (clear around the art)
+        for (u32 y = y0; y < y1; ++y)
+            for (u32 x = x0; x < x1; ++x) img.rgba[size_t(y) * w + x] = 0xFF00C0F0u;
+        return img;
+    };
+    const float f = 4.0f / 3.0f;
+    const gt3r::Tex1::Image disc = picture(22, 22, 0, 0, 20, 20), pack = picture(176, 132, 56, 12, 176, 132);
+    CHECK_EQ(shape::squeeze_of(pack), f);
+    const auto place = menu::PicturePlace::of(pack, disc);
+    CHECK(place.has_value());
+    const auto move = place->move(f);
+    SDL_FRect r{100 + move * 22, 50, 22, 22};
+    shape::widen(f, r);
+    CHECK(std::fabs(r.x + r.w * (56 + 176) / 352.0f - 110) < 1e-3f); // (the art's middle on the disc's)
+    const auto same = menu::PicturePlace::of(picture(176, 132, 44, 36, 132, 96), picture(22, 22, 4, 6, 18, 16))->move(f);
+    CHECK_EQ(same, 0.0f);
+    // Only narrow art is drawn wider: a plate that fills its box as the disc's does is not (the short event ticket, 46 x 96).
+    CHECK(place->narrow);
+    CHECK(!menu::PicturePlace::of(picture(176, 132, 0, 0, 160, 132), disc)->narrow);
+    CHECK(!menu::PicturePlace::of(picture(176, 132, 0, 0, 176, 132), picture(22, 22, 0, 0, 22, 22))->narrow);
+    // Narrow art in a picture with something faint across all of it (Arcade's Time Trial) is still told from a plate.
+    const auto faint = [&](gt3r::Tex1::Image img) {
+        for (u32& c : img.rgba)
+            if (!c) c = 0x30FFFFFFu;
+        return img;
+    };
+    const auto mixed = menu::PicturePlace::of(faint(picture(176, 132, 52, 0, 124, 132)), faint(picture(22, 22, 5, 0, 17, 22)));
+    CHECK(mixed->pack.spread > mixed->disc.spread * 0.875f && mixed->narrow);
+    const auto other = menu::PicturePlace::of(picture(176, 132, 150, 12, 176, 132), disc)->move(f);
+    CHECK_EQ(other, 0.0f);
+    CHECK(!menu::PicturePlace::of(gt3r::Tex1::Image{}, disc));
 }
 
 TEST(settings_video_round_trip) {
