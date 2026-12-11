@@ -25,6 +25,7 @@
 //   texture_packs = on       ; off: the game's own textures
 //   car_detail = original    ; original: the game's | high: more than that while the frame rate holds | full: every car's nearest model
 //   generate_mod_lods = off  ; on: auto-generate LOD 1/2 for single-LOD high-poly .glb mod cars when car_detail is original or high
+//   draw_distance = original ; original: the game's visibility lists and far plane | unlimited: full course scenery (proxies filtered)
 //   showroom_wheels = on     ; on: cars up close in races get the car menus' rims and tires (phones and tablets: off)
 
 #include "platform/aspect.h"
@@ -47,6 +48,10 @@ enum class Stretch { Automatic, On, Off };
 // The race cars' models: the game's choice by their size on screen, more than that while the frame rate holds, or every car's
 // nearest model in every view (the shared engine's render::CarDetail, render/detail_budget.h).
 using CarDetail = gt3r::render::CarDetail;
+// Course draw distance in races: Original follows the disc's Vls0 visibility lists and far plane;
+// Unlimited draws all active-course static scenery nodes (with mutually exclusive LOD proxies
+// suppressed) and raises the far plane and gadget cull distance.
+enum class DrawDistance { Original, Unlimited };
 
 struct Video {
     bool fullscreen = false, vsync = true, limit_60fps = false, show_fps = false;
@@ -61,6 +66,7 @@ struct Video {
     bool showroom_wheels = !gt3r::platform::is_mobile();
     CarDetail car_detail = CarDetail::Original; // (taken at each picture)
     bool generate_mod_lods = false; // (auto-generate LOD 1/2 for single-LOD high-poly .glb mod cars; taken as a race loads)
+    DrawDistance draw_distance = DrawDistance::Original; // (taken at each picture)
     int msaa = gt3r::platform::default_msaa(gt3r::platform::is_mobile()), anisotropy = 4;
     std::optional<float> render_scale; // none: automatic
     float gamma = 1.0f;

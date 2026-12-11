@@ -4,6 +4,7 @@
 #include "test_framework.h"
 
 #include "gt4r/formats/course/course_file.h"
+#include "gt4r/race/course_scene.h"
 #include "race/scenery_fade.h"
 #include "race/sun_glare.h"
 
@@ -79,4 +80,47 @@ TEST(course_far_planes_disc) {
         courses += here;
     }
     if (!courses) SKIP("no course files");
+}
+
+TEST(course_proxy_filter_rules) {
+    // Nodes:
+    //   0: high-detail building (in slot 2 list 0 + slot 8)
+    //   1: overlapping low-detail proxy of 0 (only in slot 2 list 1, omitted from slot 8)
+    //   2: dead / alternate-layout placeholder box (never in any slot 2 list)
+    //   3: distant landmark (only in slot 2 list 1, non-overlapping)
+    //   4: overlapping co-occurring decoration (appears WITH 0 in slot 2 list 0 -> NOT a conflict)
+    auto box = [](float x0, float x1, float y0, float y1, float z0, float z1, u32 tris) {
+        race::ProxyNodeInfo n;
+        n.valid = true, n.tris = tris;
+        n.mn[0] = x0, n.mx[0] = x1, n.mn[1] = y0, n.mx[1] = y1, n.mn[2] = z0, n.mx[2] = z1;
+        return n;
+    };
+    std::vector<race::ProxyNodeInfo> info = {
+        box(0, 20, 0, 30, 0, 20, 800),     // 0: detailed building
+        box(0, 20, 0, 30, 0, 20, 12),      // 1: proxy box for 0
+        box(0, 20, 0, 30, 0, 20, 12),      // 2: never in slot 2
+        box(200, 240, 0, 50, 200, 240, 60),// 3: separate distant landmark
+        box(2, 18, 0, 25, 2, 18, 50),      // 4: co-occurs with 0
+    };
+    const std::vector<u16> all_nodes{0, 1, 2, 3, 4};
+    const std::vector<std::vector<u16>> slot2{{0, 4}, {1, 3}};
+    const std::vector<std::vector<u16>> slot8{{0, 3, 4}};
+
+    const race::CourseProxyFilter f = race::CourseProxyFilter::build(info, all_nodes, slot2, slot8);
+    CHECK(f.dropped_unused == size_t(1)); // node 2 dropped
+    CHECK(f.conflict_pairs == size_t(2)); // (0, 1) and (1, 4) never co-occur and overlap >= 50%
+
+    std::vector<u8> scratch;
+    std::vector<u16> out;
+    // Near list {0, 4}: active nodes stay first in order, distant landmark 3 added, proxy 1 & unused 2 suppressed.
+    f.select({0, 4}, scratch, out);
+    CHECK((out == std::vector<u16>{0, 4, 3}));
+
+    // Far list {1, 3}: active nodes {1, 3} win (suppressing conflicting 0 and 4), unused 2 still omitted.
+    f.select({1, 3}, scratch, out);
+    CHECK((out == std::vector<u16>{1, 3}));
+
+    // Unrelated list {3}: neither 0 nor 1 is active; slot 8 / higher-detail node 0 wins over proxy 1, and 4 co-occurs with 0.
+    f.select({3}, scratch, out);
+    CHECK((out == std::vector<u16>{3, 0, 4}));
 }

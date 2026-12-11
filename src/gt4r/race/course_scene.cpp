@@ -111,6 +111,32 @@ CourseScene::CourseScene(render::GpuContext& ctx, ByteSpan course_file, const st
     scene::Model scenery;
     scenery_ = build(ctx, course::kSlotWorld, name + "/scenery", true, true, &scenery, &animated_, true);
     if (!scenery_) throw FormatError("The course has no scenery.");
+    {
+        std::vector<u8> have;
+        auto add_node = [&](int node) {
+            if (node < 0 || node > 0xFFFF) return;
+            const u16 n = u16(node);
+            if (n >= have.size()) have.resize(size_t(n) + 1, 0);
+            if (!have[n]) {
+                have[n] = 1;
+                all_scenery_nodes_.push_back(n);
+                if (n > max_scenery_node_) max_scenery_node_ = n;
+            }
+        };
+        for (const scene::Mesh& m : scenery.meshes) add_node(m.node);
+        proxy_info_.resize(size_t(max_scenery_node_) + 1);
+        for (const scene::Mesh& m : scenery.meshes) {
+            if (m.node < 0 || size_t(m.node) >= proxy_info_.size()) continue;
+            ProxyNodeInfo& info = proxy_info_[size_t(m.node)];
+            info.valid = true;
+            for (const scene::Primitive& p : m.primitives) info.tris += p.index_count / 3;
+            for (const scene::Vertex& v : m.vertices)
+                for (int k = 0; k < 3; ++k) {
+                    if (v.pos[k] < info.mn[k]) info.mn[k] = v.pos[k];
+                    if (v.pos[k] > info.mx[k]) info.mx[k] = v.pos[k];
+                }
+        }
+    }
     stats_.models = scenery.meshes.size();
     stats_.textures = scenery.textures.size();
     {
@@ -303,8 +329,154 @@ void CourseScene::make_animated(const std::vector<u16>* nodes) const {
     a.gpu->update_geometry(a.meshes);
 }
 
+CourseProxyFilter CourseProxyFilter::build(std::vector<ProxyNodeInfo>& info, const std::vector<u16>& all_nodes,
+                                           const std::vector<std::vector<u16>>& l2,
+                                           const std::vector<std::vector<u16>>& l8) {
+    CourseProxyFilter f;
+    const size_t N = info.size();
+    f.conflicts.assign(N, {});
+    if (N == 0) return f;
+    if (l2.empty()) {
+        f.ordered_pool = all_nodes;
+        return f;
+    }
+
+    // Co-occurrence matrix across all slot 2 visibility lists.
+    std::vector<u8> co(N * N, 0);
+    for (const auto& lst : l2) {
+        for (u16 a : lst)
+            if (a < N) ++info[a].lists2;
+        for (size_t i = 0; i < lst.size(); ++i) {
+            const u16 a = lst[i];
+            if (a >= N) continue;
+            for (size_t j = i + 1; j < lst.size(); ++j) {
+                const u16 b = lst[j];
+                if (b >= N) continue;
+                co[a * N + b] = co[b * N + a] = 1;
+            }
+        }
+    }
+    for (const auto& lst : l8)
+        for (u16 a : lst)
+            if (a < N) ++info[a].lists8;
+
+    auto box_vol = [](const float mn[3], const float mx[3]) {
+        return std::max(0.0f, mx[0] - mn[0]) * std::max(0.0f, mx[1] - mn[1]) * std::max(0.0f, mx[2] - mn[2]);
+    };
+    auto overlap_min = [&](const ProxyNodeInfo& a, const ProxyNodeInfo& b) {
+        float imn[3], imx[3];
+        for (int k = 0; k < 3; ++k) {
+            imn[k] = std::max(a.mn[k], b.mn[k]);
+            imx[k] = std::min(a.mx[k], b.mx[k]);
+            if (imx[k] <= imn[k]) return 0.0f;
+        }
+        const float mv = std::min(box_vol(a.mn, a.mx), box_vol(b.mn, b.mx));
+        return mv > 1e-3f ? box_vol(imn, imx) / mv : 0.0f;
+    };
+
+    for (u16 n : all_nodes) {
+        if (n < N && info[n].valid && info[n].lists2 > 0) f.ordered_pool.push_back(n);
+        else ++f.dropped_unused;
+    }
+    // Prefer nodes present in Photo Mode (slot 8) over distant proxy shells omitted by slot 8,
+    // then higher triangle count when neither is in the active Vls0 list.
+    const bool has_s8 = !l8.empty();
+    std::stable_sort(f.ordered_pool.begin(), f.ordered_pool.end(), [&](u16 a, u16 b) {
+        if (has_s8 && (info[a].lists8 > 0) != (info[b].lists8 > 0)) return info[a].lists8 > 0;
+        if (info[a].tris != info[b].tris) return info[a].tris > info[b].tris;
+        return a < b;
+    });
+
+    for (size_t i = 0; i < N; ++i) {
+        if (!info[i].valid || info[i].lists2 == 0) continue;
+        for (size_t j = i + 1; j < N; ++j) {
+            if (!info[j].valid || info[j].lists2 == 0) continue;
+            if (co[i * N + j]) continue;
+            if (overlap_min(info[i], info[j]) >= 0.50f) {
+                f.conflicts[i].push_back(u16(j));
+                f.conflicts[j].push_back(u16(i));
+                ++f.conflict_pairs;
+            }
+        }
+    }
+    return f;
+}
+
+void CourseProxyFilter::select(const std::vector<u16>& active_list, std::vector<u8>& state, std::vector<u16>& out) const {
+    out.clear();
+    out.reserve(active_list.size() + ordered_pool.size());
+    size_t cap = conflicts.size();
+    for (u16 n : active_list) cap = std::max(cap, size_t(n) + 1);
+    for (u16 n : ordered_pool) cap = std::max(cap, size_t(n) + 1);
+    state.assign(cap, 0); // 0 = unseen, 1 = drawn, 2 = suppressed
+    auto mark_conflicts = [&](u16 n) {
+        if (n >= conflicts.size()) return;
+        for (u16 c : conflicts[n])
+            if (c < state.size() && state[c] == 0) state[c] = 2;
+    };
+    for (u16 n : active_list) {
+        if (state[n] == 1) continue;
+        state[n] = 1;
+        out.push_back(n);
+        mark_conflicts(n);
+    }
+    for (u16 n : ordered_pool) {
+        if (state[n] != 0) continue;
+        state[n] = 1;
+        out.push_back(n);
+        mark_conflicts(n);
+    }
+}
+
+void CourseScene::build_proxy_table() const {
+    if (proxy_table_built_) return;
+    proxy_table_built_ = true;
+    auto read_vls_lists = [&](int slot) {
+        std::vector<std::vector<u16>> out;
+        const ByteSpan b = file_.section(data_, slot);
+        if (b.size() < 0x30 || std::memcmp(b.data(), "Vls0", 4) != 0) return out;
+        const u16 nx = rd16(b, 0x10), nz = rd16(b, 0x12);
+        const u32 cells_off = rd32(b, 0x14);
+        std::vector<u32> seen_offs;
+        for (u32 i = 0; i < u32(nx) * u32(nz); ++i) {
+            if (cells_off + 4u * i + 4 > b.size()) break;
+            const u32 cell = rd32(b, cells_off + 4u * i);
+            if (!cell || cell >= b.size()) continue;
+            for (size_t p = cell; p + 4 <= b.size(); p += 4) {
+                const u32 pt = rd32(b, p);
+                if (!pt || pt + 4 > b.size()) break;
+                const u32 loff = rd32(b, pt);
+                if (!loff || loff + 2 > b.size()) continue;
+                if (std::find(seen_offs.begin(), seen_offs.end(), loff) != seen_offs.end()) continue;
+                seen_offs.push_back(loff);
+                const u16 count = rd16(b, loff);
+                std::vector<u16> l;
+                l.reserve(count);
+                for (u16 k = 0; k < count && loff + 2 + 2u * k + 2 <= b.size(); ++k) l.push_back(rd16(b, loff + 2 + 2u * k));
+                out.push_back(std::move(l));
+            }
+        }
+        return out;
+    };
+    const auto l2 = read_vls_lists(course::kSlotWorldVis);
+    const auto l8 = read_vls_lists(course::kSlotPhotoVis);
+    proxy_filter_ = CourseProxyFilter::build(proxy_info_, all_scenery_nodes_, l2, l8);
+    LOG_INFO("Draw distance proxy filter: %zu static nodes kept, %zu never-in-Vls0 dropped, %zu mutually-exclusive overlapping pairs",
+             proxy_filter_.ordered_pool.size(), proxy_filter_.dropped_unused, proxy_filter_.conflict_pairs);
+}
+
+const std::vector<u16>* CourseScene::all_nodes_ordered(const render::Vec3& eye, View base_view) const {
+    if (all_scenery_nodes_.empty()) return nullptr;
+    const std::vector<u16>* base = visible_nodes(eye, base_view);
+    if (!base) return nullptr;
+    build_proxy_table();
+    proxy_filter_.select(*base, seen_nodes_, ordered_all_nodes_);
+    return &ordered_all_nodes_;
+}
+
 void CourseScene::add_items(std::vector<render::DrawItem>& items, const render::Vec3& eye, View view,
-                            const gt3r::race::SceneryFade* fade) const {
+                            const gt3r::race::SceneryFade* fade, const std::vector<u16>* nodes_override,
+                            float gadget_distance) const {
     const render::ItemLights* lights = has_lights_ ? &lights_ : nullptr;
     const bool mirror = view == View::Mirror || view == View::HalfMirror;
     // The sky is drawn round the camera with the view's translation taken off.
@@ -337,7 +509,7 @@ void CourseScene::add_items(std::vector<render::DrawItem>& items, const render::
         it.depth_reset = true;
         items.push_back(it);
     }
-    const std::vector<u16>* nodes = fade ? fade->solid() : visible_nodes(eye, view);
+    const std::vector<u16>* nodes = nodes_override ? nodes_override : fade ? fade->solid() : visible_nodes(eye, view);
     {
         render::DrawItem it{scenery_.get(), {}, 0};
         it.nodes = nodes;   // the list's models in its order
@@ -373,7 +545,7 @@ void CourseScene::add_items(std::vector<render::DrawItem>& items, const render::
             if (body && body->removed) continue;
             const course::Vec3 pos = body ? body->pos : p.position;
             const float dx = pos.x - eye.x, dy = pos.y - eye.y, dz = pos.z - eye.z;
-            if (dx * dx + dy * dy + dz * dz > 400.0f * 400.0f) continue;
+            if (dx * dx + dy * dy + dz * dz > gadget_distance * gadget_distance) continue;
             const std::array<float, 9> r = body ? body->rot : Gadgets::rotation(p.angles);
             render::Mat4 at;
             for (int i = 0; i < 3; ++i)

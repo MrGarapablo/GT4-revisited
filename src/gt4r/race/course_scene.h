@@ -29,6 +29,34 @@ namespace gt4r::race {
 
 namespace render = gt3r::render;
 
+// Per-node bounds and triangle count used to detect mutually exclusive LOD proxy meshes
+// in slot 1 scenery when drawing unlimited distance (ignoring Vls0 culling).
+struct ProxyNodeInfo {
+    bool valid = false;
+    float mn[3] = {1e9f, 1e9f, 1e9f}, mx[3] = {-1e9f, -1e9f, -1e9f};
+    u32 tris = 0;
+    u32 lists2 = 0, lists8 = 0;
+};
+
+struct CourseProxyFilter {
+    std::vector<u16> ordered_pool;          // static nodes present in slot 2, preferred (slot 8 / higher detail) first
+    std::vector<std::vector<u16>> conflicts; // per node: mutually exclusive overlapping nodes
+    size_t dropped_unused = 0;
+    size_t conflict_pairs = 0;
+
+    // Builds the filter from per-node bounds (`info`), the unique slot 2 and slot 8 Vls0 lists,
+    // and the list of all static scenery node IDs. Two nodes conflict when both appear in slot 2,
+    // never co-occur in the same slot 2 list, and their AABB intersection covers >= 50% of the
+    // smaller box's volume.
+    static CourseProxyFilter build(std::vector<ProxyNodeInfo>& info, const std::vector<u16>& all_nodes,
+                                   const std::vector<std::vector<u16>>& slot2_lists,
+                                   const std::vector<std::vector<u16>>& slot8_lists);
+
+    // Emits `active_list` first (preserving local painter's order) followed by all non-conflicting
+    // nodes from `ordered_pool`.
+    void select(const std::vector<u16>& active_list, std::vector<u8>& scratch_state, std::vector<u16>& out) const;
+};
+
 class CourseScene {
 public:
     // Builds the models from a course file's bytes; `section` the race's road section (a license test's, a mission's: its own
@@ -44,7 +72,8 @@ public:
     // is reset after it), then the scenery's models named by the view's list for `eye` (with
     // `fade`: those drawn whole and, dithered, those coming or going).
     void add_items(std::vector<render::DrawItem>& items, const render::Vec3& eye, View view = View::Race,
-                   const gt3r::race::SceneryFade* fade = nullptr) const;
+                   const gt3r::race::SceneryFade* fade = nullptr, const std::vector<u16>* nodes_override = nullptr,
+                   float gadget_distance = 400.0f) const;
     // The driving line on the road, drawn after the scenery: off until asked for. Prologue's is the course's own (slot 27), in the
     // mirror too; a Gran Turismo 4 license test's is a model set of its own (`crs/bestline/`), in the race view alone.
     void set_driving_line(bool on) { line_shown_ = on; }
@@ -87,6 +116,10 @@ public:
     const std::vector<u16>* visible_nodes(const render::Vec3& eye, View view = View::Race) const {
         return vis_[size_t(view)].visible(eye.x, eye.y, eye.z);
     }
+    // Every active-course static scenery node, with `base_view`'s visibility list first (preserving
+    // local painter's order for nearby transparent scenery) and mutually exclusive LOD proxies
+    // suppressed.
+    const std::vector<u16>* all_nodes_ordered(const render::Vec3& eye, View base_view = View::Race) const;
     // The environment block's values (fog, lights, sun, shadows), as the shared engine reads them.
     const gt3r::race::SunParams& env() const { return env_; }
     // The race view's far plane (m): Env0 +0x20, which the one-view draw puts on the screen every picture (0x33EB9C); every
@@ -167,6 +200,14 @@ private:
     mutable std::vector<GadgetLight> gadget_light_;
     std::array<gt3r::course::Visibility, 5> vis_; // slot 1's lists per View
     gt3r::course::Visibility env_vis_;            // slot 5's
+    std::vector<u16> all_scenery_nodes_;
+    u16 max_scenery_node_ = 0;
+    mutable bool proxy_table_built_ = false;
+    mutable std::vector<ProxyNodeInfo> proxy_info_;
+    mutable CourseProxyFilter proxy_filter_;
+    mutable std::vector<u8> seen_nodes_;
+    mutable std::vector<u16> ordered_all_nodes_;
+    void build_proxy_table() const;
     gt3r::race::Occluder occluder_;
     std::future<void> occluder_job_; // builds its tree; occluder() waits for it (after occluder_: it ends first)
     render::ItemLights lights_;
