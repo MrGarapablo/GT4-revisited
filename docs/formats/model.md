@@ -471,7 +471,11 @@ nothing behind that layer, even through its transparent spots. That color is lai
 times a slope weight (full for surfaces up to 85° from facing along the axle, none from 89°); the showroom alpha is kept. Layers
 drawn over others (added, multiplied, laid on a surface already drawn) and reflection passes are neither read nor written. The
 cars named in the save folder's `car wheel texture choice.txt` (Developer tools' Car wheel texture choice) keep the showroom
-picture whole.
+picture whole. Many menus' rims also carry a highlight layer added over the rim, lit by the
+specular-only program whose byte is not clamped (`scene::Material::specular_local`, the GS taking its low 8 bits); made for
+the showroom's light, under a course's stronger one it passes 255 and each channel wraps on its own, so in a race it is
+drawn as an ordinary clamped highlight of the same light (`clamp_rim_highlights`: the specular term alone from the infinite
+viewer, its exponent four times the layer's).
 
 **The far level** (level 2) draws the wheels as shapes of the body, binding with callback 46
 the wheel set's last texture set (its far level's turning face) to slot 2; no wheel or brake
