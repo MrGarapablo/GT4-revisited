@@ -255,8 +255,9 @@ void mirror_z(scene::Model& m) {
 // A menus' rim's highlight layers (lit by the specular-only program whose byte is not clamped: scene::Material::
 // specular_local) as ordinary clamped highlights: made for the showroom's light, under a course's stronger one their bytes
 // pass 255 and the GS's low 8 bits wrap each channel on its own (magenta, green, cyan and yellow on the spokes' edges). The
-// same light's specular term alone, from the infinite viewer: N.H's lobe about four times the exponent of the reflected
-// ray's. Returns how many it changed.
+// lights' specular terms alone, clamped, from the infinite viewer: N.H's lobe wants about four times the exponent of the
+// reflected ray's, so the shininess is four times the layer's; the lighting's exponent steps (4, 8, 16) then give 16 for a
+// layer's shininess of 3 up, 8 from 1.5, else 4 (four times the layer's own step only from 3 to 6). Returns how many it changed.
 int clamp_rim_highlights(scene::Model& m) {
     int n = 0;
     for (scene::Mesh& mesh : m.meshes)
