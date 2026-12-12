@@ -218,6 +218,10 @@ public:
     }
     // The on-screen controls' CAM held this frame (input::take_touch_camera): the race's Change view.
     bool touch_camera() const { return touch_camera_; }
+    // Their REAR held this frame (input::take_touch_look_back): the race's Look back.
+    bool touch_look_back() const { return touch_look_back_; }
+    // Where a finger on their open screen looks this frame (input::take_touch_look: x right, y ahead); nullopt: none looks.
+    const std::optional<std::array<float, 2>>& touch_look() const { return touch_look_; }
     // An action of the on-screen controls held this frame (the ghost's, the racing line's: the race's kGhost, kBestLine).
     bool touch_action(gt3r::TouchAction a) { return touch_ui_ && touch_.controls().action_held(a); }
     // A control of the on-screen controls held this frame, by its key ("drive.pause"); none without them.
@@ -360,6 +364,8 @@ private:
     gt3r::TouchOverlay touch_;
     bool touch_top_row_ = false;
     bool touch_camera_ = false; // (touch_camera)
+    bool touch_look_back_ = false; // (touch_look_back)
+    std::optional<std::array<float, 2>> touch_look_; // (touch_look)
     void place_touch_top(bool row); // the menu layout's top buttons at the sides (the game's menus) or in a row (races)
     gt3r::UiRect back_button_{};          // the page's "< Back" as last drawn (set_back_button), empty when none
     std::optional<gt3r::platform::DisplayInsets> display_insets_;
