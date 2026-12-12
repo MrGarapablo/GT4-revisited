@@ -360,6 +360,9 @@ file = models/my_coupe.glb   ; a body of its own (binary glTF, as GT3 Revisited'
                              ;   menu = (the dealers' and showrooms'), race =, day =, eve =, night = (a race's by the time
                              ;   of day), each falling back to the others; lower_mm = moves it down
 wheel = my_rim               ; optional: default rim, a disc wheel or enabled wheel pack label
+[material.paint]             ; a body of its own's materials whose names contain "paint": their lighting and reflection
+specular = 2                 ;   (below); also ambient, diffuse, emission, shininess, reflection_c0, reflection_c1
+reflection = 1
 [lamps]                      ; a body of its own's lamp glows (below)
 head = 0.62 0.62 2.07, -0.62 0.62 2.07
 tail = 0.62 0.86 -2.08, -0.62 0.86 -2.08
@@ -391,6 +394,12 @@ Custom `.glb` bodies plug into GT4's race LOD system (mid-distance LOD 1, far an
 that do not include authored LODs, players can opt into automatic LOD 1 and LOD 2 generation on load via **Settings →
 Display → Generate LODs for mod cars** (`[video] generate_mod_lods = on`, off by default; used when **Car detail in
 races** is `Original` or `High`), keeping LOD 0 untouched close up and in menus/photo mode.
+
+`[material.<name>]` is the same section as GT3 Revisited's (its MODDING.md "Material settings"): the lighting
+(`ambient`, `diffuse`, `specular`, `emission`, `shininess`) and the reflection pass (`reflection`, its weight from 0 to
+1, 0 for none) of the body's materials whose names contain `<name>`, as the game's own car models set them per material.
+The reflection passes are weighed as Gran Turismo 4 weighs a car's, by the course's factors, unless a section gives a
+material's pass rows of its own (`reflection_c0`, `reflection_c1`), as a draw with its own factors keeps them.
 
 `[lamps]` is the same section as GT3 Revisited's (its MODDING.md "Lamps"): `head =` (every lamp lit with the lights on,
 markers and a racing car's rear light too), `tail =` (the rear lamps lit with the lights on) and `brake =` (lit while
