@@ -53,6 +53,17 @@ bool rim_hidden(const gt3r::race::Occluder& body, const gt3r::race::RimDisc& dis
 // cut out by the picture (the Audi R8's rear, the Bentley Speed 8's four).
 std::vector<gt3r::scene::Mesh> body_cover(const gt3r::scene::Model& body);
 
+// A disc car's race body (its body set's model 0, in paint `paint`) and its first wheel's rim at one level of detail, as a race
+// builds them before the course weighs their reflections: meshes named "body" and "wheel". The disc's materials are measured
+// with it (test_glb_body_looks). Throws FormatError, also for a car file in Gran Turismo 3's layout (Prologue's).
+gt3r::scene::Model race_body_and_rim(ByteSpan car_file, u32 paint, int lod);
+
+// How a plain glTF body's surfaces (no "gt3r" draw state: materials known by their names) are lit and reflect: the states
+// Gran Turismo 4's race bodies most often have for each kind of surface (test_glb_body_looks, US disc, 807 cars). Paint has
+// a highlight (specular 1, exponent 8) and half a reflection, glass half a reflection, rims 76 / 255; the engine's defaults
+// are Gran Turismo 3's.
+gt3r::GlbRoleLooks own_body_looks();
+
 // Showroom wheels for a car file in Gran Turismo 3's layout (Prologue's): each wheel's nearest rim and tire from its showroom
 // file (`menu_file`, car/menu/<model>), and the race rim they stand in for, in meters about the hub's center (a right
 // wheel's outer face towards +x). Empty models when `menu_file` is no such file. Throws FormatError.

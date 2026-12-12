@@ -400,6 +400,12 @@ races** is `Original` or `High`), keeping LOD 0 untouched close up and in menus/
 1, 0 for none) of the body's materials whose names contain `<name>`, as the game's own car models set them per material.
 The reflection passes are weighed as Gran Turismo 4 weighs a car's, by the course's factors, unless a section gives a
 material's pass rows of its own (`reflection_c0`, `reflection_c1`), as a draw with its own factors keeps them.
+A material without a section is lit as Gran Turismo 4's own cars most often light that kind of surface (measured over
+the disc's 807 car files and each of their paints): paint with ambient 1, diffuse 1, specular 1, shininess 8 and a
+reflection of 0.5; glass with ambient 1, diffuse 1, no highlight and a reflection of 0.5; chrome and metal the same with a
+reflection of 0.3; lamps with emission 1 (a brake lamp's while braking); everything else ambient 1, diffuse 1 and no
+reflection. These differ from GT3 Revisited's defaults, which are Gran Turismo 3's cars' (no highlight, a full
+reflection). glTF colors are linear, as a 3D program exports them: they show as the program shows them.
 
 `[lamps]` is the same section as GT3 Revisited's (its MODDING.md "Lamps"): `head =` (every lamp lit with the lights on,
 markers and a racing car's rear light too), `tail =` (the rear lamps lit with the lights on) and `brake =` (lit while

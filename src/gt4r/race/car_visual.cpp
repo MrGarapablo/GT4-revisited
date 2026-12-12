@@ -301,6 +301,46 @@ Mat4 basis(const render::Vec3& right, const render::Vec3& up, const render::Vec3
 
 } // namespace
 
+gt3r::GlbRoleLooks own_body_looks() {
+    gt3r::GlbRoleLooks l;
+    // ambient, diffuse, specular, shininess (exponent 8), emission, reflection: Gran Turismo 4's race bodies (car_visual.h)
+    l.paint = {1, 1, 1, 8, 0, 128.0f / 255.0f};
+    l.glass = {1, 1, 0, 0, 0, 128.0f / 255.0f};
+    l.metal = {1, 1, 0, 0, 0, 76.0f / 255.0f};
+    l.brake_lamp = {1, 1, 0, 0, 1, 0};
+    l.lamp = {1, 1, 0, 0, 1, 0};
+    l.plain = {1, 1, 0, 0, 0, 0};
+    return l;
+}
+
+scene::Model race_body_and_rim(ByteSpan file, u32 paint, int lod) {
+    if (!car::CarFile::is_car(file)) throw FormatError("not a Gran Turismo 4 car file");
+    const car::CarFile c = car::CarFile::parse(file);
+    ByteSpan pat = c.body_paint && c.body_paint < file.size() ? file.subspan(c.body_paint) : ByteSpan{};
+    Bytes painted;
+    ByteSpan body = file.subspan(c.body);
+    if (car::paint_count(pat)) {
+        painted = car::apply_paint(body, pat, std::min(paint, car::paint_count(pat) - 1));
+        body = painted;
+    }
+    scene::Model out;
+    gt3r::gtm1::Options o = car_options();
+    o.node = 0;
+    o.run.lod = lod;
+    scene::Model b = mdls::Converted(body, body_scene(false, 0)).build(o, "body");
+    for (scene::Mesh& mesh : b.meshes) mesh.name = "body";
+    gt3r::course::append_model(out, std::move(b));
+    if (c.wheel) {
+        mdls::Scene ws;
+        ws.resolve_callbacks = true;
+        ws.outside_sets[mdls::kWheelFaceSlot] = mdls::kWheelFaceSet + 2 * lod;
+        scene::Model w = mdls::Converted(file.subspan(c.wheel), ws).build(o, "wheel");
+        for (scene::Mesh& mesh : w.meshes) mesh.name = "wheel";
+        gt3r::course::append_model(out, std::move(w));
+    }
+    return out;
+}
+
 namespace {
 
 // A point of the body's frame where gt3r::fit_body puts the body's (the lamps, the camera places).
@@ -326,6 +366,7 @@ scene::Model own_body(const ModCarBody& b, const CarSpec& spec, const std::strin
     go.generate_lods = generate_lods;
     go.materials = b.materials;
     go.car_body = true; // (an exported car's wheel nodes are left out: the car draws its own)
+    go.looks = own_body_looks(); // (Gran Turismo 4's own surfaces, for materials without settings of their own)
     go.reflection_rows = std::array<float, 2>{1, 0}; // (the rows the course's factors take the place of)
     scene::Model m = gt3r::load_glb(*b.glb, go, name + "/own");
     const float down = 0.5f * (spec.ride_height[0] + spec.ride_height[1]) + b.lower;
