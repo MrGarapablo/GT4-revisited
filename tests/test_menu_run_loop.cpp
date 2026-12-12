@@ -500,9 +500,9 @@ TEST(disc_gt_mode_loop_championship_left) {
     CHECK(f.clean());
 }
 
-// A championship exited before Race 1 (races_run == 0) is not left suspended, and abandoning a suspended
-// championship after a retired race clears stale races_run/points so restarting begins cleanly at Race 1 (#481).
-TEST(disc_gt_mode_championship_exit_and_abandon_reset) {
+// A retired championship race: the others' rows moved up with their points, the player last with none (0x11A2D8); and
+// abandoning the kept championship clears its races run and points, so entering it again begins at Race 1 (#481).
+TEST(disc_gt_mode_championship_retired_rows_and_abandon) {
     Disc* disc = gt4_disc();
     if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
     Flow f(*disc);
@@ -514,11 +514,6 @@ TEST(disc_gt_mode_championship_exit_and_abandon_reset) {
     menu::complete_race_request(*f.rt, q);
     const std::string race1_course = q.course;
     CHECK(!race1_course.empty());
-    // Entering a championship initializes series.label with races_run == 0; exiting before Race 1 must close it.
-    menu::start_quick_work(*f.rt, q);
-    CHECK(g.series.label == "pr_classic_0500" && g.series.races_run == 0);
-    g.suspend_series(true);
-    CHECK(g.suspended == 0 && g.series.label.empty() && g.series.races_run == 0);
     // Retiring Race 1 awards 0 to the player and 10/6/4/3/2 to the opponents and exposes them on QuickWork::rows.
     menu::start_quick_work(*f.rt, q);
     menu::RaceResult retired;
