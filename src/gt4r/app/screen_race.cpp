@@ -4128,12 +4128,11 @@ public:
                 if (sequence_ == "championship") menu::resumed_championship_field(*menus_, grid_q);
                 draw_grid(app, setup_, grid_q);
                 if (!chosen->grid_slots.empty() && chosen->grid_slots.size() == setup_.opponents.size() + 1) setup_.grid_slots = chosen->grid_slots;
-                else if (sequence_ == "championship" && menus_->game().series.races_run >= 1) {
-                    std::vector<std::pair<std::string, std::optional<sim::Equipment>>> entries{{setup_.car, setup_.player_equipment}};
-                    for (size_t i = 0; i < setup_.opponents.size(); ++i)
-                        entries.emplace_back(setup_.opponents[i], i < setup_.opponent_equipment.size() ? setup_.opponent_equipment[i] : std::nullopt);
-                    setup_.grid_slots = menu::championship_grid_places(*menus_, entries);
-                } else mod_event_grid(app, q);
+                // A kept championship taken up again lines up by its entrants' cars; a new one in its drawn order
+                // (menu::championship_start_places).
+                else if (std::optional<std::vector<int>> places = sequence_ == "championship" ? menu::championship_start_places(*menus_, grid_entries()) : std::nullopt)
+                    setup_.grid_slots = std::move(*places);
+                else mod_event_grid(app, q);
                 arcade_tires(app, setup_, q);
                 if (sequence_ == "single_race") apply_arcade_options(setup_);
                 if (sequence_ == "photo_develop") develop_setup();
@@ -4320,6 +4319,9 @@ public:
         // configuration script's, run by menus booted for it).
         if (!setup_.playlist) setup_.playlist = new_game_playlist(app);
         if (setup_.scripted) start(app);
+        // A new championship's field kept in its series from its start (menu::record_championship_field), so that leaving it
+        // before its first race keeps the same opponents.
+        if (menus_ && sequence_ == "championship" && race_) menu::record_championship_field(*menus_, race_field());
         if (saved && race_) race_->play_saved(std::move(*saved));
         if (setup_.demo_run && race_) race_->play_demo(*setup_.demo_run, setup_.demo_skip), demo_ = true;
         if (setup_.save_replay && race_ && race_->has_run()) save_replay(app);
@@ -6482,10 +6484,7 @@ private:
             }
         }
         if (sequence_ == "championship") { // the start places from the second race on (0x3EE9F8); the entries keep their numbers
-            std::vector<std::pair<std::string, std::optional<sim::Equipment>>> entries{{setup_.car, setup_.player_equipment}};
-            for (size_t i = 0; i < setup_.opponents.size(); ++i)
-                entries.emplace_back(setup_.opponents[i], i < setup_.opponent_equipment.size() ? setup_.opponent_equipment[i] : std::nullopt);
-            setup_.grid_slots = g.series.races_run >= 1 ? menu::championship_grid_places(*menus_, entries) : std::vector<int>{};
+            setup_.grid_slots = g.series.races_run >= 1 ? menu::championship_grid_places(*menus_, grid_entries()) : std::vector<int>{};
         }
         if (!app.vfs()->exists("crs/" + setup_.course) && setup_.course.rfind("r_", 0) == 0) setup_.course = setup_.course.substr(2);
         apply_course_start(app, setup_, true);
@@ -6679,6 +6678,21 @@ private:
         setup_.grid_slots.assign(n + 1, 0);
         setup_.grid_slots[0] = m->place ? 0 : int(n);
         for (size_t k = 0; k < n; ++k) setup_.grid_slots[order[k] + 1] = int(k) + (m->place ? 1 : 0);
+    }
+
+    // The race's entries as the championship's grid reads them: entry 0 the player's car, then the opponents, each with its
+    // race equipment (none: as sold).
+    std::vector<std::pair<std::string, std::optional<sim::Equipment>>> grid_entries() const {
+        std::vector<std::pair<std::string, std::optional<sim::Equipment>>> entries{{setup_.car, setup_.player_equipment}};
+        for (size_t i = 0; i < setup_.opponents.size(); ++i)
+            entries.emplace_back(setup_.opponents[i], i < setup_.opponent_equipment.size() ? setup_.opponent_equipment[i] : std::nullopt);
+        return entries;
+    }
+    // The race's field as built: each entry's car and paint (0 the player's).
+    std::vector<std::pair<std::string, int>> race_field() const {
+        std::vector<std::pair<std::string, int>> field;
+        for (size_t i = 0; race_ && i < race_->car_count(); ++i) field.emplace_back(race_->entry(i).label, int(race_->entry(i).paint));
+        return field;
     }
 
     std::string championship_race() const {
