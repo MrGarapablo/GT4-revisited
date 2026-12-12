@@ -415,6 +415,35 @@ TEST(mod_car_dealer_pages) {
     CHECK(items("NewCarData", "alfaromeo")->size() == alfa_new && (plymouth_new_before || items("NewCarData", "plymouth") == nullptr));
 }
 
+// [paints] on a car made from its own records (GT4R_TEST_RECORDS_CAR: a mod's cars/<label>.ini whose donor is a .records
+// file beside it): the car's paint rows are its [paints], not the template's.
+TEST(mod_car_records_paints) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("no Gran Turismo 4 disc");
+    const char* ini = std::getenv("GT4R_TEST_RECORDS_CAR");
+    if (!ini || !std::filesystem::exists(ini)) SKIP("GT4R_TEST_RECORDS_CAR not set");
+    const std::string label = std::filesystem::path(ini).stem().string();
+    db::SpecDb sdb = open_db(*disc, std::string("test_mod\t") + ini + "\n");
+    size_t want = 0;
+    for (const db::ModCarStatus& s : sdb.mod_cars().statuses()) CHECK(s.loaded());
+    if (const db::ModCarDef* d = sdb.mod_cars().def(label)) want = d->paints.size();
+    CHECK(want > 1);
+    const db::Table* names = sdb.table("VARIATIONamerican");
+    const db::Strings* pool = sdb.strings("american_StrDB");
+    const db::Table* link = sdb.table("CAR_VARIATION_american");
+    const std::optional<u32> id = sdb.labels("GENERIC_CAR")->id(label);
+    CHECK(names && pool && link && id);
+    if (names && pool && link && id) {
+        size_t first = 0;
+        const size_t n = names->rows(rd32(link->row(*id), 0), first);
+        CHECK(n == want);
+        const db::ModCarDef* d = sdb.mod_cars().def(label);
+        for (size_t i = 0; d && i < n && i < want; ++i) {
+            const ByteSpan r = names->row_at(first + i);
+            CHECK(pool->at(rd32(r, 0x0C)) == d->paints[i].first && r[0x24] == d->paints[i].second[0] && r[0x26] == d->paints[i].second[2]);
+        }
+    }
+}
 
 // A save with a mod car whose mod was removed: the place is kept as it was (vacant to the pages), the car driven too, and the
 // car is back with its mod.

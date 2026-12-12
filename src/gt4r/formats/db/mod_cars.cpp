@@ -1171,6 +1171,28 @@ bool ModCarBuilder::import(const ModCarDef& d, ModCarStatus& st) {
         const std::string from = source_of(t);
         if (from.empty()) continue;
         const std::string lang_from = from.substr(p.size()), lang_to = t.substr(p.size());
+        if (p == "VARIATION" && !d.paints.empty()) {
+            // [paints] over a car of its own records: a row each, the records' first row as the pattern (as ModCars::extend
+            // does for a donor's body), instead of the records' paints (the template car's, which the body does not have).
+            const CarRecords::Row* first = nullptr;
+            for (const CarRecords::Row& r : rec->rows)
+                if (r.table == from && !r.bytes.empty() && !first) first = &r;
+            if (first) {
+                for (size_t i = 0; i < d.paints.size(); ++i) {
+                    CarRecords::Row r = *first;
+                    if (r.bytes.size() >= 0x34) {
+                        put32(r.bytes, 0x04, u32(i + 1));
+                        for (size_t k = 0x24; k < 0x34; ++k) r.bytes[k] = 0;
+                        put8(r.bytes, 0x24, d.paints[i].second[0]), put8(r.bytes, 0x25, d.paints[i].second[1]);
+                        put8(r.bytes, 0x26, d.paints[i].second[2]), put8(r.bytes, 0x27, 1);
+                    }
+                    add_row(t, r, ids[{r.table, r.id}], lang_from, lang_to);
+                    Bytes& b = out.rows_[t].back().second;
+                    if (b.size() >= 0x10) put32(b, 0x0C, pool_index(lang_to + "_StrDB", d.paints[i].first));
+                }
+                continue;
+            }
+        }
         for (const CarRecords::Row& r : rec->rows)
             if (r.table == from && !r.bytes.empty()) add_row(t, r, ids[{r.table, r.id}], lang_from, lang_to);
     }
