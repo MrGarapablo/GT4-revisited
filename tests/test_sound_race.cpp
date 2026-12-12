@@ -113,6 +113,28 @@ TEST(sound_race_options_from_record) {
     CHECK(audio::race_sound_options(o).mode == audio::OutputMode::Mono);
 }
 
+// The camera's velocity from its eyes a step apart (0x398D54): none for one standing beside the course, its own for one
+// that moves, and nothing at a cut, another view or another camera's place, where a step's distance would be heard as speed.
+TEST(sound_race_camera_velocity) {
+    audio::CameraVelocity v;
+    const audio::CameraVelocity::View chase{0, 1}, bumper{0, 2};
+    CHECK(!v.step({10, 2, 0}, chase));
+    std::optional<race::Vec3> u = v.step({10, 2, 0}, chase);
+    CHECK(u && u->x == 0 && u->y == 0 && u->z == 0);
+    u = v.step({10, 2, 0.5f}, chase); // 0.5 m in 1/60 s
+    CHECK(u && near(u->x, 0, 1e-4) && near(u->y, 0, 1e-4) && near(u->z, 30.0, 1e-3));
+    // The view changed while driving: the eye 5 m on, under the jump's limit.
+    CHECK(!v.step({10, 2, 5.5f}, bumper));
+    u = v.step({10, 2, 6.0f}, bumper);
+    CHECK(u && near(u->z, 30.0, 1e-3));
+    CHECK(!v.step({100, 5, 200}, bumper)); // a jump
+    CHECK(!v.step({100, 5, 200.25f}, bumper, true)); // a cut
+    u = v.step({100, 5, 200.5f}, bumper);
+    CHECK(u && near(u->z, 15.0, 1e-3));
+    v.reset();
+    CHECK(!v.step({100, 5, 200.5f}, bumper));
+}
+
 // The seam's contacts as the program records them (0x350328), and a landing.
 TEST(sound_race_contacts_from_seam) {
     CHECK(near(audio::contact_strength(0, 25000), 0.5, 1e-6) && audio::contact_strength(0, 5000) == 0); // a wall: |j| / 50,000; under 0.2 none

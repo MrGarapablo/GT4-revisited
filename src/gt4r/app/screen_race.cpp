@@ -1074,6 +1074,7 @@ public:
         event_steps_ = -1, license_line_ms_ = -1, machine_line_.clear(), machine_speed_ = gt3r::ee::F();
         release_past_line();
         begin_start_camera(false);
+        heard_vel_.reset();
         if (net_) attach_online(net_); // (the world's session may be a new one)
     }
 
@@ -1717,9 +1718,16 @@ public:
         l.position = {pose.eye.x, pose.eye.y, pose.eye.z};
         l.right = {m[0], m[4], m[8]}, l.up = {m[1], m[5], m[9]}, l.forward = {-m[2], -m[6], -m[10]};
         const size_t heard = focus(); // the car the camera follows: a replay's, B-spec's chosen car, else the player's
-        l.velocity = cars[heard].velocity;
         const bool own = !start_camera_.active() && !replaying_ && mount_ != kTvView;
         const bool chase = race::DriveCamera::chase(mount_) || (custom() && custom()->mount == gt3r::race::CustomCamera::Mount::Follow);
+        // The camera's own velocity; at a cut the car's it rides on, none beside the course. (A view changed by a button is told
+        // by the view itself: the step clears view_cut_ before it is heard.)
+        const bool ride = viewing() && view_.ride_on(), course = !ride && (viewing() || opening_tv() || mount_ == kTvView);
+        const bool opening = start_camera_.active() && !ride;
+        race::ViewPose pit;
+        const audio::CameraVelocity::View view{int(heard), opening, course, ride ? view_.mount() : mount_, ride && view_.look_back(), !replaying_ && world_->pit_camera(heard, pit), license_fail_view(), finish_view()};
+        const std::optional<race::Vec3> velocity = heard_vel_.step(l.position, view, view_cut_);
+        l.velocity = velocity ? *velocity : opening || (course && tv_valid_) ? race::Vec3{} : cars[heard].velocity;
         l.kind = pose.heard_in_car ? audio::SoundListener::Kind::InCar : own && chase ? audio::SoundListener::Kind::Chase : audio::SoundListener::Kind::Other;
         const sim::Session* rerun = replaying_ && rerun_ ? world_->session() : nullptr; // (the race run again: its hits, wheels, torques)
         world_->present(cars, &l, int(heard), live, rerun ? rerun : replaying_ && behind_ ? &behind_->session() : nullptr);
@@ -2191,6 +2199,7 @@ public:
         replay_camera_.reset();
         world_->clear_effects();
         begin_start_camera(true);
+        heard_vel_.reset();
     }
     // A replay's lap and section lines (✔ the original's replay in Display: "T2 0'53.364" with "+ 0'05.058" under it), as the race's.
     void step_replay_lines(const race::RaceFlow::Events& ev) {
@@ -2274,6 +2283,11 @@ public:
     // run's START (vf79 0x3BA740, free_run_start); Circle goes round the music and the narration (vf129 0x3BA7F8); while the clip plays the
     // race's sound is down to 0.2 (vf7 0x3BA6A0).
     void set_narration_option(bool on) { narration_option_ = on; }
+    // The game's sound options as they are now (the volumes and the output: the Options page can be reached from the pre-race
+    // page, after the race was built), for the run or the replay about to start.
+    void set_sound_options(const std::map<std::string, menu::OptionValue>& options) {
+        if (audio::RaceSound* s = world_->sound()) s->set_options(audio::race_sound_options(options));
+    }
     audio::Narration* narration() const {
         audio::AppSound* sound = app_ ? app_->sound() : nullptr;
         return sound ? &sound->narration() : nullptr;
@@ -2495,6 +2509,7 @@ public:
                  int(world_->wears_tires()), double(world_->fuel(0)), double(world_->tank(0)), setup_.race.c_str());
     }
     bool demonstrating() const { return demo_run_.has_value() || live_demo_; }
+    bool playing_recording() const { return demo_run_.has_value(); } // (a recorded run: a demonstration's, a recorded race's)
     // The time trial's and free run's Demonstration (their sequences' command 4: race mode 4): the player's car alone, driven by the
     // computer and shown under the replay's cameras and display, no ghost; Start ends it.
     void begin_demonstration() {
@@ -2579,6 +2594,9 @@ public:
         // A replay's meters: the driver's panel on the car's in-car place alone, the small panel on its other places and on the
         // course's cameras (race_display.md "The meters").
         h.driver_view = car_view() || (viewing() && !gt3_road_ && view_.ride_on() && view_.mount() == race::DriveCamera::kInCar);
+        // A hybrid's panel in place of either (0x3A1970's layout 4), outside replays (and B-spec's own display).
+        h.hybrid = !h.replay && world_->gt4_hybrid(shown_car, h.hybrid_flags, h.hybrid_store, h.hybrid_mileage, h.hybrid_fuel, h.hybrid_lamp);
+        h.hybrid_brake = h.hybrid && h.signs[1] != 0;
         h.mode_text.clear(), h.mode_opacity = 0;
         if (viewing() && mode_time_ >= 0) {
             // The playback mode's plate (0x39F018): in over 0.25 s, 3 s, out over 0.25 s.
@@ -2621,6 +2639,7 @@ public:
             if (q == "time_trial" || q == "freerun" || is_license(q)) h.best_ms = best_run_.total_ms;
         }
         h.time = double(flow.time_ms()) / 1000;
+        h.run_time = world_->run_time();
         // B-spec: the commands' bar and the race's time (display mode 1).
         h.bspec = watched_ && !replaying_ && !menu_scene_;
         h.pace = bspec_pace_, h.overtake = overtake_steps_ > 0;
@@ -2744,6 +2763,8 @@ public:
                 h.status = hud.word(kPit[code - 4]);
                 h.status_opacity = 1;
             }
+        // The hybrid's panel layout (4) gives the status line no place (0x3A1970: its entry names the text line alone): none shown.
+        if (h.hybrid) h.status.clear(), h.status_opacity = 0, h.status_red = false;
         h.event.clear(), h.event_opacity = 0, h.event_gap.clear(), h.event_gap_opacity = 0, h.event_gap_car = -1, h.event_gap_lead = false, h.event_notice = false;
         if (split_steps_ >= 0 && split_steps_ < 200 && (event_steps_ < 0 || event_steps_ >= 200)) {
             // "T1   0'27.247" for three seconds; the gap to the first car through that split this lap under it.
@@ -3726,6 +3747,7 @@ public:
         name_steps_ = watched_ && !replaying_ && !menu_scene_ ? 0 : -1;
         camera_.reset(world_->cars()[car]);
         replay_camera_.reset();
+        heard_vel_.reset();
         prev_cars_.clear(); // (no frame between the two cars' views)
     }
 
@@ -3851,6 +3873,7 @@ private:
     race::ViewPose tv_prev_;
     bool tv_prev_valid_ = false;
     bool view_cut_ = false; // the last step cut the replay cameras' view
+    audio::CameraVelocity heard_vel_;
     bool before_ = false; // the pose asked for is the last step but one's
     float blend_ = 1;
     int dissolve_total_ = 0, dissolve_left_ = 0;
@@ -5299,7 +5322,9 @@ private:
     };
 
     bool update_pit_menu(App& app, const MenuInput& m, double dt) {
-        if (!race_ || race_->replaying() || quick_ || results_shown()) return pit_open_ = false;
+        // (No menu while a replay or a recorded race plays: a replay's race has no pit menu object, RaceArcade::vf38 0x3870E8 in
+        // modes 2 and 3; the recording's own choice is taken.)
+        if (!race_ || race_->replaying() || race_->playing_recording() || quick_ || results_shown()) return pit_open_ = false;
         RaceWorld& world = race_->world();
         if (const std::optional<RaceWorld::PitOffer> offer = world.pit_offer(0)) open_pit_menu(app, *offer);
         if (!pit_open_) return false;
@@ -5897,6 +5922,17 @@ private:
     // Back from the car's settings on the race's menus: the garage car's sheet in use, as the settings left it, is the
     // player's car from the next run on (its gears, parts and settings). Only here: the runs' own changes to the car
     // (Arcade's Quick Tune, Prologue's grip tires) stay for the sequence's next runs.
+    // Back on the pre-race page from a project of the menus (the options among them): the race takes the game's options as they
+    // are now: the Race pane's display parts, the Replay pane's display and cameras, the picture quality's screen settings, the
+    // Sound pane's volumes and output. (The race was built behind the page, with the options it found then.)
+    void options_back() {
+        setup_.options = menus_->game().options;
+        settings_ = menu::settings_from(setup_.options);
+        pictures_from_options(setup_.options);
+        if (race_) race_->set_sound_options(setup_.options);
+        if (hud_ && !setup_.options.empty()) hud_->set_mph(std::string(settings_.velocity.name).find("mph") != std::string::npos);
+    }
+
     void settings_back() {
         car_settings_ = false;
         const int slot = menus_->game().race.garage_slot;
@@ -5924,6 +5960,7 @@ private:
         race_->set_player(player_choice());
         if (menus_) race_->set_ghost_option(menu::settings_of(menus_->game()).ghost);
         if (menus_) race_->set_narration_option(menu::settings_of(menus_->game()).narration);
+        if (menus_) race_->set_sound_options(menus_->game().options);
         if (shown) race_->begin_demonstration();
         else race_->begin_run(watched);
         clock_ = 0;
@@ -6191,11 +6228,15 @@ private:
             }
         }
         if (logger_) return logger_back(app, w);
+        if (option_) options_back();
         if (option_ && car_settings_) settings_back();
         if (option_) return menus_->game().pending_replay.reset(), enter_quick(w.get("canReplay"), false);
         // The command the scripts chose (the sequences' tables: docs/formats/race_flow.md).
         const std::string command = w.take_command();
         menus_->game().during_quick_menu = false;
+        // The pause's picture changes into the options before a project of the menus opens (its Options page shows them, and
+        // options_back reads them again on the way back).
+        pictures_to_options(menus_->game().options);
         const bool session_over = session_kind() && w.get("IsSessionFinished") == 1;
         if ((command == "COMMAND_START" || command == "COMMAND_SPECTATOR") && session_over) {
             // A Gran Turismo mode race already run: the page as before a race, no run.
@@ -6223,6 +6264,7 @@ private:
         } else if (command == "COMMAND_REPLAY" && race_->has_run()) {
             quick_ = false;
             race_->set_narration_option(menu::settings_of(menus_->game()).narration);
+            race_->set_sound_options(menus_->game().options);
             race_->start_replay();
         } else if ((command == "COMMAND_SAVE_REPLAY" || (prologue_hud_ && command == "COMMAND_SAVE_GHOST")) && race_->has_run()) {
             // Save Replay (Prologue's Save Ghost too): the program's project labomode on its save page (MODE_SAVE_FULL_REPLAY: "Create new file" or over

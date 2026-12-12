@@ -425,8 +425,8 @@ lens's angle across a 4:3 picture, calibrated on the chase view, which this race
 90 degrees 🔎 the lens itself is judged: camera.md.)
 
 **Car detail in races** (ours; `[video] car_detail`, Settings → Display → Car detail in races, the shared engine's
-`render::CarDetail`): *Original* is the rule above. *Full*, the default on computers, draws every
-car at level 0 in every view, the mirror and a wet road's reflection too. *High*, the default on phones and tablets, starts from that rule (the shared engine's
+`render::CarDetail`): *Original*, the default, is the rule above. *Full* draws every
+car at level 0 in every view, the mirror and a wet road's reflection too. *High* starts from that rule (the shared engine's
 `render/detail_budget.h`, `render/detail_plan.h`), with turning showroom rims at the fewest copies (4 on a car that rule draws
 at level 0, one a sample beyond; never more than 32, 16 on another car than the followed one), and finds by trying how many triangles the picture may have at 60 frames
 a second: each second without a missed frame adds some while a car could use them, missed frames take them away and that many
@@ -471,7 +471,11 @@ nothing behind that layer, even through its transparent spots. That color is lai
 times a slope weight (full for surfaces up to 85° from facing along the axle, none from 89°); the showroom alpha is kept. Layers
 drawn over others (added, multiplied, laid on a surface already drawn) and reflection passes are neither read nor written. The
 cars named in the save folder's `car wheel texture choice.txt` (Developer tools' Car wheel texture choice) keep the showroom
-picture whole.
+picture whole. Many menus' rims also carry a highlight layer added over the rim, lit by the
+specular-only program whose byte is not clamped (`scene::Material::specular_local`, the GS taking its low 8 bits); made for
+the showroom's light, under a course's stronger one it passes 255 and each channel wraps on its own, so in a race it is
+drawn as an ordinary clamped highlight (`clamp_rim_highlights`: the lights' specular terms alone from the infinite viewer, the
+shininess four times the layer's: in the lighting's exponent steps 16 for a layer's shininess of 3 up, 8 from 1.5, else 4).
 
 **The far level** (level 2) draws the wheels as shapes of the body, binding with callback 46
 the wheel set's last texture set (its far level's turning face) to slot 2; no wheel or brake

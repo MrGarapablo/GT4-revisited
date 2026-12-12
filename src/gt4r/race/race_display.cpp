@@ -401,6 +401,7 @@ void Blinker::step(float dt) {
 
 Blinker suggested_gear_blinker() { return Blinker(0.15f, 0.33f, 0.02f, 0.06f); }
 Blinker shift_lamp_blinker() { return Blinker(0.15f, 0.2f, 0.02f, 0.15f); }
+Blinker hybrid_lamp_blinker() { return Blinker(0.2f, 0.5f, 1e-6f, 0.07f); }
 
 int odometer_figure(u32 meters, bool miles) {
     const u32 tenths = std::min<u32>(meters / (miles ? 160u : 100u), 999'999'999);
