@@ -139,6 +139,10 @@ class Runtime;
 // The same for a race's entries (entry 0 the player's): each car's label and its race equipment (none: as sold), built
 // as the showroom car; empty when the runtime has no showroom.
 std::vector<int> championship_grid_places(Runtime& rt, const std::vector<std::pair<std::string, std::optional<sim::Equipment>>>& entries);
+// A championship's grid at its sequence's start (the Drive screen, the field drawn or taken up again): a kept championship's
+// by championship_grid_places, also when it was left before its first race (0x119008: 0x3EE9F8 when the kept flag is set);
+// none (std::nullopt: the drawn order) for a new one.
+std::optional<std::vector<int>> championship_start_places(Runtime& rt, const std::vector<std::pair<std::string, std::optional<sim::Equipment>>>& entries);
 
 // A car's record as the garage keeps it: the program's CarGarage (0x4B8 bytes, saved as they
 // are; docs/formats/save.md "The car record"): three settings sheets, each a car equipment record
