@@ -505,10 +505,12 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
             LOG_WARN("Car %s: its body of its own (%s): %s; the model's is drawn", name.c_str(), mod->glb_path.c_str(), e.what());
         }
     body_shown_.fill(false);
-    for (int brake = 0; brake < 2; ++brake) {
+    // A mod .glb body uses shader lamp_emission rather than a second baked mesh for brake lamps,
+    // so uploading only body_[0] avoids duplicating its geometry and textures in GPU memory.
+    for (int brake = 0; brake < (own ? 1 : 2); ++brake) {
         // With turned parts: the body without them, and each part alone.
         const int turned = moving_ && !moving_->parts.empty() ? -1 : -2;
-        scene::Model m = own ? *own : body_levels(brake, -1, turned);
+        scene::Model m = own ? std::move(*own) : body_levels(brake, -1, turned);
         if (!own && mod && mod->fit) gt3r::fit_body(m, *mod->fit);
         if (moving_ && !moving_->weights.empty()) {
             std::vector<scene::Model> ends;
@@ -541,7 +543,7 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
             occluder_.add(m, occluder_lod);
             occluder_.build();
             if (opt.hood_profile) hood_ = hood_camera_profile(m, spec.wheelbase);
-            if (!opt.showroom_car.empty()) rim_cover_.add(body_cover(m)), rim_cover_.build(); // (the rims the body hides: rim_hidden)
+            if (!opt.showroom_car.empty()) build_rim_cover(m, occluder_lod); // (the rims the body hides: rim_hidden)
         }
         // The band: a model of its own (the body's pictures it draws with), drawn at rest without a Motion.
         if (moving_ && !moving_->band[size_t(brake)].meshes.empty()) {
@@ -1175,7 +1177,7 @@ size_t CarVisual::triangles(const CarState& s, int lod, int copies, float step) 
     const int part_lod = own_body_ ? std::min(lod, part_levels_ - 1) : lod; // (as add_items)
     const size_t b = s.brake_lamps ? 1 : 0;
     add(wing_.get(), std::min(lod, wing_lods_ - 1));
-    add(body_[b].get(), lod);
+    add(body_[b && body_[1] ? 1 : 0].get(), lod);
     if (moving_) {
         add(moving_->band[b].gpu.get(), lod);
         for (const auto& part : moving_->parts) add(part.gpu[b].get(), lod);
@@ -1207,7 +1209,7 @@ void CarVisual::add_items(std::vector<render::DrawItem>& items, const CarState& 
     // The driver (in the car's frame), before the body and its glass.
     if (!still_.empty() && driver_shows(s, eye, view))
         for (const std::unique_ptr<DriverFigure>& d : still_) d->add_items(items, body);
-    if (const render::GpuModel* m = body_[s.brake_lamps ? 1 : 0].get()) {
+    if (const render::GpuModel* m = body_[s.brake_lamps && body_[1] ? 1 : 0].get()) {
         render::DrawItem it{m, body, lod};
         it.far_whole = true;
         // Every pass in model order, as the car's program draws (a part drawn after a decal covers it), and the opaque ones'
@@ -1276,7 +1278,8 @@ void CarVisual::add_items(std::vector<render::DrawItem>& items, const CarState& 
             // (+x; the right wheels' frame turned half a turn about y, so their turn the other way).
             render::DrawItem it{near, m, 0};
             if (turning && !to_body) to_body = render::inverse(body);
-            if (turning && !rim_hidden(rim_cover_, rim_discs_[size_t(w)], *to_body * m, to_body->transform_point(eye)))
+            const gt3r::race::Occluder& cover = has_rim_cover_ ? rim_cover_ : occluder_;
+            if (turning && !rim_hidden(cover, rim_discs_[size_t(w)], *to_body * m, to_body->transform_point(eye)))
                 it.spin_turn = std::clamp(s.wheels[w].spin_rate * step * ((w & 1) ? -1.0f : 1.0f), -6.2831853f, 6.2831853f);
             items.push_back(it);
             // Its filter's mask, for the face towards the eye.
@@ -1289,6 +1292,21 @@ void CarVisual::add_items(std::vector<render::DrawItem>& items, const CarState& 
             continue;
         }
         if (wheel) items.push_back({wheel, m, std::min(lod, kWheelLevels - 1)});
+    }
+}
+
+void CarVisual::build_rim_cover(const scene::Model& body, int occluder_lod) {
+    // body_cover() holds the same triangles as occluder_ when occluder_ is LOD 0 and LOD 0 has no alpha-tested,
+    // blended, alpha-only or depth-only primitives: rim_hidden then reads occluder_. (A large mod body's occluder_ is
+    // LOD 1, so its rims get a cover of their own from LOD 0.)
+    const auto own_cover = [&] { rim_cover_.add(body_cover(body)), rim_cover_.build(), has_rim_cover_ = true; };
+    if (occluder_lod != 0) return own_cover();
+    for (const scene::Mesh& mesh : body.meshes) {
+        if (mesh.lod != 0) continue;
+        for (const scene::Primitive& pr : mesh.primitives) {
+            if (pr.flags & (scene::kAdditive | scene::kNoDepthWrite)) continue;
+            if (pr.flags & (scene::kAlphaTest | scene::kAlphaBlend | scene::kAlphaOnly | scene::kDepthOnly)) return own_cover();
+        }
     }
 }
 
