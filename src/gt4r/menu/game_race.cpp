@@ -258,6 +258,11 @@ std::vector<int> championship_grid_places(Runtime& rt, const std::vector<std::pa
     return championship_grid_places(kg, ps);
 }
 
+std::optional<std::vector<int>> championship_start_places(Runtime& rt, const std::vector<std::pair<std::string, std::optional<sim::Equipment>>>& entries) {
+    if (!championship_kept(rt.game())) return std::nullopt;
+    return championship_grid_places(rt, entries);
+}
+
 bool championship_kept(const GameState& s) { return s.suspended && !s.series.label.empty() && s.series.label == s.suspended_racecode; }
 
 void record_championship_field(Runtime& rt, const std::vector<std::pair<std::string, int>>& cars) {

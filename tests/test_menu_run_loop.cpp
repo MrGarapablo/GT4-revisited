@@ -5,11 +5,15 @@
 
 #include "menu_run_flow.h"
 #include "gt4r/audio/race_playlist.h"
+#include "gt4r/formats/db/race_events.h"
+#include "gt4r/menu/game.h"
 
 #include "gt4r/menu/game_internal.h"
 #include "gt4r/menu/race_natives.h"
 #include "gt4r/save/game_data.h"
 #include "gt4r/sim/ai/grid.h"
+#include "gt4r/sim/ai/entrant.h"
+#include "gt4r/sim/program.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -510,11 +514,12 @@ std::string roadster_course(Flow& f, int race) {
     return row.size() >= 8 ? n->db().label(u64(row[0] | row[1] << 8 | row[2] << 16 | u32(row[3]) << 24) | u64(34) << 32) : std::string();
 }
 
-// The Mazda Roadster cup started from its event page; the sequence's start names the series (start_quick_work).
-Sequence start_roadster_cup(Flow& f) {
+// A championship started from its event page (or taken up again: "go on with it?", yes); the sequence's start names the
+// series (start_quick_work).
+Sequence start_cup(Flow& f, const std::string& label) {
     menu::GameState& g = f.rt->game();
     menu::RaceRequest request = g.race;
-    request.sequence = "championship", request.race = "jp_mazda_roadster_0500", request.car = g.garage[0].car, request.garage_slot = 0;
+    request.sequence = "championship", request.race = label, request.car = g.garage[0].car, request.garage_slot = 0;
     g.major_menu_project = "gtmode", g.major_menu_page = "", g.race.race = request.race;
     script::Vm& vm = f.rt->vm();
     vm.call(vm.attribute(vm.lookup("game"), "saveMenuStack"), {});
@@ -522,6 +527,7 @@ Sequence start_roadster_cup(Flow& f) {
     f.rt->finish();
     return Sequence(f, request);
 }
+Sequence start_roadster_cup(Flow& f) { return start_cup(f, "jp_mazda_roadster_0500"); }
 
 // The game saved and loaded again (leaving for GT4R's own menu and coming back: menu::autosave, then the save read anew).
 void save_and_load(Flow& f) {
@@ -625,6 +631,99 @@ TEST(disc_gt_mode_loop_championship_course_order_after_resuming) {
     if (again) std::printf("  taken up again: race 4 on %s\n", again->course.c_str());
     CHECK(g.series.entrants.size() == standings.size());
     for (size_t k = 0; k < standings.size() && k < g.series.entrants.size(); ++k) CHECK(g.series.entrants[k].points == standings[k].points);
+    CHECK(f.clean());
+}
+
+// The Tuning Car Grand Prix as the original runs it (US disc, PCSX2), through the race side's own calls (RaceScreen:
+// menu::resumed_championship_field before the grid is drawn, menu::championship_start_places for its places,
+// menu::record_championship_field once the race is built). Drawn: the NISMO R34 R-tune, RUF BTR, Opera S2000, Mine's Evo VI,
+// Spoon S2000 and the player, in that order on the grid. Left before race 1 and taken up again: the same five, lined up RUF,
+// Opera, Spoon, NISMO, Mine's, the player last (0x119AE8, 0x119008 -> 0x3EE9F8). Race 1 run (Opera 10, RUF 6, Spoon 4, NISMO 3,
+// Mine's 2, the player 1), left and taken up again: race 2 on Fuji Speedway '90s, the same order whatever the points.
+TEST(disc_gt_mode_loop_championship_tuning_car_grand_prix_taken_up_again) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    if (disc->info().region != "us") SKIP("the reference run is the US disc's");
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    Flow f(*disc);
+    CHECK(f.gt_mode_with_a_car());
+    if (f.page() != "TopRoot") return;
+    menu::GameState& g = f.rt->game();
+    const std::shared_ptr<menu::GameNatives> n = menu::natives_of(*f.rt);
+    db::SpecDb* sdb = n ? n->db().db.get() : nullptr;
+    CHECK(sdb != nullptr);
+    if (!sdb) return;
+    const db::RaceEvents events(*sdb, [disc](const std::string& p) -> std::optional<Bytes> {
+        const gt3r::Volume::Entry* e = disc->volume().find(p);
+        return e ? std::optional<Bytes>(disc->volume().read(*e)) : std::nullopt;
+    });
+    const sim::Program program = sim::Program::load(*disc);
+    // The grid's entries as the race side gives them: each opponent with the event's parts (draw_grid), the player as sold.
+    auto entries_of = [&](const std::vector<std::string>& cars, const std::string& race) {
+        std::vector<std::pair<std::string, std::optional<sim::Equipment>>> out;
+        const std::optional<db::RaceEvent> e = events.event(race);
+        if (!e) return out;
+        std::vector<sim::ai::GridEntry> grid;
+        for (const std::string& car : cars) {
+            sim::ai::GridEntry ge;
+            ge.car = car;
+            for (const db::Opponent& o : events.pool(*e))
+                if (o.car == car) ge.parts = o.parts, ge.param = o.param, ge.enemy = o.enemy;
+            grid.push_back(ge);
+        }
+        const std::vector<sim::Equipment> eq = sim::ai::grid_equipment(*sdb, program, events, grid, 1);
+        for (size_t i = 0; i < cars.size(); ++i) out.emplace_back(cars[i], i == 0 || i >= eq.size() ? std::nullopt : std::optional<sim::Equipment>(eq[i]));
+        return out;
+    };
+    const std::vector<std::string> drawn = {g.garage[0].car, "r34_gtr_rtune_99", "btr_86", "opera_s2000_04", "mines_evo6_00", "spoon_s2000_00"};
+    // (RUF 1st, Opera 2nd, Spoon 3rd, NISMO 4th, Mine's 5th, the player 6th: places by entry)
+    const std::vector<int> taken_up_places = {5, 3, 0, 1, 4, 2};
+    auto take_up = [&](int race) {
+        Sequence again = start_cup(f, "pr_tuning_0500");
+        const std::optional<menu::RaceRequest> asked = f.rt->race_request();
+        const std::string label = "pr_tuning_050" + std::to_string(race);
+        const ByteSpan row = n->db().row("RACE", label);
+        const std::string course = row.size() >= 8 ? n->db().label(u64(rd32(row, 0)) | u64(rd32(row, 4)) << 32) : std::string();
+        CHECK(asked && !course.empty() && asked->course == course && g.series.races_run == race - 1);
+        if (asked) std::printf("  taken up again: race %d on %s\n", race, asked->course.c_str());
+        menu::RaceRequest grid_q = asked ? *asked : again.request;
+        CHECK(menu::resumed_championship_field(*f.rt, grid_q) && grid_q.entries.size() == drawn.size());
+        for (size_t k = 1; k < grid_q.entries.size() && k < drawn.size(); ++k) CHECK(grid_q.entries[k] == drawn[k]);
+        std::vector<std::string> cars = {drawn[0]};
+        cars.insert(cars.end(), grid_q.entries.begin() + std::min<size_t>(1, grid_q.entries.size()), grid_q.entries.end());
+        const std::optional<std::vector<int>> places = menu::championship_start_places(*f.rt, entries_of(cars, label));
+        CHECK(places && *places == taken_up_places);
+        return again;
+    };
+
+    // Entered anew: the drawn order (no places), the field kept in the series from the start.
+    Sequence q = start_cup(f, "pr_tuning_0500");
+    CHECK(g.series.label == "pr_tuning_0500" && g.series.race_count == 5 && !menu::championship_kept(g));
+    CHECK(!menu::championship_start_places(*f.rt, entries_of(drawn, "pr_tuning_0501")));
+    std::vector<std::pair<std::string, int>> field;
+    for (size_t k = 0; k < drawn.size(); ++k) field.emplace_back(drawn[k], 0);
+    menu::record_championship_field(*f.rt, field);
+    CHECK(g.series.entrants.size() == 6);
+    // Exit before race 1; GT4R's menu and back (saved, loaded); taken up again.
+    g.suspend_series(true);
+    CHECK(q.leave() && g.suspended == 1 && g.suspended_session == 0);
+    save_and_load(f);
+    Sequence r1 = take_up(1);
+    // Race 1: Opera, RUF, Spoon, NISMO, Mine's, the player.
+    menu::RaceResult r = r1.result(5);
+    r.race = "pr_tuning_0501", r.kind = menu::RaceResult::Kind::Championship, r.series = "pr_tuning_0500";
+    const int order[] = {3, 2, 5, 1, 4, 0};
+    for (size_t i = 0; i < r.order.size(); ++i) r.order[i].entry = order[i], r.order[i].car = drawn[size_t(order[i])];
+    r1.ran(r);
+    const s32 points[] = {1, 3, 6, 10, 2, 4};
+    CHECK(g.series.races_run == 1 && g.series.entrants.size() == 6);
+    for (size_t k = 0; k < 6 && k < g.series.entrants.size(); ++k) CHECK(g.series.entrants[k].points == points[k]);
+    g.suspend_series(true);
+    CHECK(r1.leave() && g.suspended_session == 1);
+    save_and_load(f);
+    // Race 2 (Fuji Speedway '90s), in the same order whatever the points.
+    take_up(2);
+    for (size_t k = 0; k < 6 && k < g.series.entrants.size(); ++k) CHECK(g.series.entrants[k].points == points[k]);
     CHECK(f.clean());
 }
 
