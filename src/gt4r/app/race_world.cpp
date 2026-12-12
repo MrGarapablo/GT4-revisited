@@ -1547,7 +1547,7 @@ race::posture::Quat turn_of(const race::CarState& c) {
 // The first n cars in the order the cars' pass draws them (RacePS2Base::vf112 0x340950, the race
 // view's and, through vf120, the mirror's): far to near, by each car's position along the view's
 // direction (the camera's vf9: its -z axis), the largest first. Each car's passes are drawn in
-// model order (DrawItem::model_order), its glass leaving its depth, so the cars behind come first.
+// model order (DrawItem::model_order), its glass leaving its depth, so the cars behind come first (the ghost too).
 std::vector<size_t> far_to_near(std::span<const race::CarState> cars, size_t n, const RVec& forward) {
     std::vector<size_t> order(n);
     std::vector<float> d(n);
@@ -1925,7 +1925,8 @@ RaceWorld::Scene RaceWorld::collect(std::span<const race::CarState> cars, const 
     const bool photo = lens_ && lens_->photo_lists;
     const bool unlimited = !split && !photo && app_.video().draw_distance == settings::DrawDistance::Unlimited;
     const race::CourseScene::View lists = split ? race::CourseScene::View::Half : photo ? race::CourseScene::View::Photo : race::CourseScene::View::Race;
-    const float dt = first_view ? kStep : 0.0f; // (what both views show steps once a picture)
+    // (what both views show steps once a picture; a photo's lens: still wheels, Lens::still_wheels)
+    const float dt = first_view && !(lens_ && lens_->still_wheels) ? kStep : 0.0f;
     const race::CarState& me = cars[std::min(focus, cars.size() - 1)];
     const gt3r::race::SunParams& env = course_->env();
     const float course_far = unlimited ? std::max(course_->far_clip(), 15000.0f) : course_->far_clip();
@@ -2039,7 +2040,21 @@ RaceWorld::Scene RaceWorld::collect(std::span<const race::CarState> cars, const 
     } else {
         m.detail.stop();
     }
-    for (const size_t i : far_to_near(cars, n, -RVec{pose.view.at(2, 0), pose.view.at(2, 1), pose.view.at(2, 2)})) {
+    const RVec ahead = -RVec{pose.view.at(2, 0), pose.view.at(2, 1), pose.view.at(2, 2)};
+    // The ghost (the player's car's model again) among the cars by the same rule, before the cars nearer than it: their glass
+    // leaves its depth, and would hide it drawn after them.
+    bool ghost_due = ghost_state_ && !cars_hidden_ && !car_visuals_.empty();
+    const float ghost_at = ghost_due ? render::dot(RVec{ghost_state_->position.x, ghost_state_->position.y, ghost_state_->position.z}, ahead) : 0.0f;
+    const auto add_ghost = [&] {
+        ghost_due = false;
+        const size_t first = m.items.size();
+        car_visuals_[0]->add_items(m.items, *ghost_state_, pose.eye, 0.0f, &lod_view);
+        set_lamp(m.items, first, m.ghost_ramp);
+        set_ghost_share(m.items, first, ghost_share_, v.frame);
+        light_items(m.items, first, m.ghost_light);
+    };
+    for (const size_t i : far_to_near(cars, n, ahead)) {
+        if (ghost_due && render::dot(RVec{cars[i].position.x, cars[i].position.y, cars[i].position.z}, ahead) < ghost_at) add_ghost();
         if (int(i) == hidden) continue;
         const size_t first = m.items.size();
         const race::CarVisual::LodView& lod_view_of = m.detail.nearest(i) ? near_view : view_of(i);
@@ -2055,14 +2070,8 @@ RaceWorld::Scene RaceWorld::collect(std::span<const race::CarState> cars, const 
         // The flames at its exhaust ends, in the body's frame.
         if (const race::ExhaustFlames* f = flames_of(i); f) m.flame_look->add_flame_items(m.items, car_visuals_[i]->body_matrix(cars[i]), car_visuals_[i]->exhaust_ends(), *f);
     }
+    if (ghost_due) add_ghost(); // (nearer than every car)
     m.detail.finish(m.items);
-    if (ghost_state_ && !cars_hidden_ && !car_visuals_.empty()) { // (the ghost: the player's car's model again)
-        const size_t first = m.items.size();
-        car_visuals_[0]->add_items(m.items, *ghost_state_, pose.eye, 0.0f, &lod_view);
-        set_lamp(m.items, first, m.ghost_ramp);
-        set_ghost_share(m.items, first, ghost_share_, v.frame);
-        light_items(m.items, first, m.ghost_light);
-    }
     if (!split) course_->add_after_items(m.items);
     // The sparks and the leaves: the one-player view and the photos, not a split screen's halves (0x33EAB8).
     if (!split && m.particles)
@@ -2406,7 +2415,22 @@ void RaceWorld::render_mirror(Ui& ui, const SDL_FRect& rect, std::span<const rac
     course_->add_items(m.mirror_items, pose.eye, half >= 0 ? race::CourseScene::View::HalfMirror : race::CourseScene::View::Mirror);
     race::scenery_multiply(m.mirror_items, 0, m.mirror_items.size(), course_->scenery_fix()); // (its own second multiply, step 9)
     const size_t n = std::min(cars.size(), car_visuals_.size());
+    // The ghost among the cars as in the race view: before the cars nearer than it.
+    bool ghost_due = ghost_state_ && !car_visuals_.empty();
+    const float ghost_at = ghost_due ? render::dot(RVec{ghost_state_->position.x, ghost_state_->position.y, ghost_state_->position.z}, lod_view.forward) : 0.0f;
+    const auto add_ghost = [&] {
+        ghost_due = false;
+        const size_t first = m.mirror_items.size();
+        const race::CarVisual::ShadowView shadow_view{pose.eye, race::kScreenNear};
+        car_visuals_[0]->add_shadow_items(m.mirror_items, *ghost_state_, &m.ghost_light, &shadow_view);
+        const size_t body = m.mirror_items.size();
+        car_visuals_[0]->add_items(m.mirror_items, *ghost_state_, pose.eye, 0.0f, &lod_view);
+        set_lamp(m.mirror_items, body, m.ghost_ramp);
+        light_items(m.mirror_items, body, m.ghost_light);
+        set_ghost_share(m.mirror_items, first, ghost_share_, v.frame);
+    };
     for (const size_t i : far_to_near(cars, n, lod_view.forward)) { // (the mirror looks back)
+        if (ghost_due && render::dot(RVec{cars[i].position.x, cars[i].position.y, cars[i].position.z}, lod_view.forward) < ghost_at) add_ghost();
         if (int(i) == hidden) continue;
         const race::CarLight* light = i < m.lights.size() ? &m.lights[i] : nullptr;
         const race::CarVisual::ShadowView shadow_view{pose.eye, race::kScreenNear}; // (the mirror's projection: the screen's near plane)
@@ -2419,16 +2443,7 @@ void RaceWorld::render_mirror(Ui& ui, const SDL_FRect& rect, std::span<const rac
         if (const float a = car_alpha(i); a < 1)
             for (size_t k = first; k < m.mirror_items.size(); ++k) m.mirror_items[k].alpha = a;
     }
-    if (ghost_state_ && !car_visuals_.empty()) {
-        const size_t first = m.mirror_items.size();
-        const race::CarVisual::ShadowView shadow_view{pose.eye, race::kScreenNear};
-        car_visuals_[0]->add_shadow_items(m.mirror_items, *ghost_state_, &m.ghost_light, &shadow_view);
-        const size_t body = m.mirror_items.size();
-        car_visuals_[0]->add_items(m.mirror_items, *ghost_state_, pose.eye, 0.0f, &lod_view);
-        set_lamp(m.mirror_items, body, m.ghost_ramp);
-        light_items(m.mirror_items, body, m.ghost_light);
-        set_ghost_share(m.mirror_items, first, ghost_share_, v.frame);
-    }
+    if (ghost_due) add_ghost(); // (nearer than every car)
     render::DrawOptions o = draw_options(*course_, kDepth, !app_.db()->prologue());
     o.mirrored = true;
     o.prepass_first = true;

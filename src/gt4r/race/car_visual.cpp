@@ -252,6 +252,26 @@ void mirror_z(scene::Model& m) {
     }
 }
 
+// A menus' rim's highlight layers (lit by the specular-only program whose byte is not clamped: scene::Material::
+// specular_local) as ordinary clamped highlights: made for the showroom's light, under a course's stronger one their bytes
+// pass 255 and the GS's low 8 bits wrap each channel on its own (magenta, green, cyan and yellow on the spokes' edges). The
+// lights' specular terms alone, clamped, from the infinite viewer: N.H's lobe wants about four times the exponent of the
+// reflected ray's, so the shininess is four times the layer's; the lighting's exponent steps (4, 8, 16) then give 16 for a
+// layer's shininess of 3 up, 8 from 1.5, else 4 (four times the layer's own step only from 3 to 6). Returns how many it changed.
+int clamp_rim_highlights(scene::Model& m) {
+    int n = 0;
+    for (scene::Mesh& mesh : m.meshes)
+        for (scene::Primitive& p : mesh.primitives) {
+            scene::Material& mat = p.material;
+            if (!mat.valid || !mat.specular_local) continue;
+            for (int k = 0; k < 3; ++k) mat.ambient[k] = mat.diffuse[k] = mat.emission[k] = mat.lamp_emission[k] = 0;
+            mat.shininess *= 4;
+            mat.specular_local = false;
+            ++n;
+        }
+    return n;
+}
+
 // Whether the wheel set's symbols name model `model` a mirror image ("SYM").
 bool is_mirror_model(ByteSpan set, u32 model) {
     if (set.size() < 0x60) return false;
@@ -505,10 +525,12 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
             LOG_WARN("Car %s: its body of its own (%s): %s; the model's is drawn", name.c_str(), mod->glb_path.c_str(), e.what());
         }
     body_shown_.fill(false);
-    for (int brake = 0; brake < 2; ++brake) {
+    // A mod .glb body uses shader lamp_emission rather than a second baked mesh for brake lamps,
+    // so uploading only body_[0] avoids duplicating its geometry and textures in GPU memory.
+    for (int brake = 0; brake < (own ? 1 : 2); ++brake) {
         // With turned parts: the body without them, and each part alone.
         const int turned = moving_ && !moving_->parts.empty() ? -1 : -2;
-        scene::Model m = own ? *own : body_levels(brake, -1, turned);
+        scene::Model m = own ? std::move(*own) : body_levels(brake, -1, turned);
         if (!own && mod && mod->fit) gt3r::fit_body(m, *mod->fit);
         if (moving_ && !moving_->weights.empty()) {
             std::vector<scene::Model> ends;
@@ -541,7 +563,7 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
             occluder_.add(m, occluder_lod);
             occluder_.build();
             if (opt.hood_profile) hood_ = hood_camera_profile(m, spec.wheelbase);
-            if (!opt.showroom_car.empty()) rim_cover_.add(body_cover(m)), rim_cover_.build(); // (the rims the body hides: rim_hidden)
+            if (!opt.showroom_car.empty()) build_rim_cover(m, occluder_lod); // (the rims the body hides: rim_hidden)
         }
         // The band: a model of its own (the body's pictures it draws with), drawn at rest without a Motion.
         if (moving_ && !moving_->band[size_t(brake)].meshes.empty()) {
@@ -695,6 +717,9 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
                     if (menu_set)
                         if (const std::optional<double> lit = gt3r::rim_light_one_sidedness(wheel); lit && *lit > kOneSidedRim) gt3r::even_rim_light(wheel);
                     if (near_rim ? (w & 1) != 0 : is_mirror_model(near_set, w)) mirror_z(wheel);
+                    if (menu_set)
+                        if (const int n = clamp_rim_highlights(wheel); n > 0 && w == 0)
+                            LOG_INFO("Car %s: the showroom wheels' highlight layers clamped (%d)", name.c_str(), n);
                 }
                 // The race wheel's colors on the showroom rim (race/rim_texture_transfer.h): the same wheel's nearest level,
                 // its still face, built and placed as the race's.
@@ -1175,7 +1200,7 @@ size_t CarVisual::triangles(const CarState& s, int lod, int copies, float step) 
     const int part_lod = own_body_ ? std::min(lod, part_levels_ - 1) : lod; // (as add_items)
     const size_t b = s.brake_lamps ? 1 : 0;
     add(wing_.get(), std::min(lod, wing_lods_ - 1));
-    add(body_[b].get(), lod);
+    add(body_[b && body_[1] ? 1 : 0].get(), lod);
     if (moving_) {
         add(moving_->band[b].gpu.get(), lod);
         for (const auto& part : moving_->parts) add(part.gpu[b].get(), lod);
@@ -1207,7 +1232,7 @@ void CarVisual::add_items(std::vector<render::DrawItem>& items, const CarState& 
     // The driver (in the car's frame), before the body and its glass.
     if (!still_.empty() && driver_shows(s, eye, view))
         for (const std::unique_ptr<DriverFigure>& d : still_) d->add_items(items, body);
-    if (const render::GpuModel* m = body_[s.brake_lamps ? 1 : 0].get()) {
+    if (const render::GpuModel* m = body_[s.brake_lamps && body_[1] ? 1 : 0].get()) {
         render::DrawItem it{m, body, lod};
         it.far_whole = true;
         // Every pass in model order, as the car's program draws (a part drawn after a decal covers it), and the opaque ones'
@@ -1276,7 +1301,8 @@ void CarVisual::add_items(std::vector<render::DrawItem>& items, const CarState& 
             // (+x; the right wheels' frame turned half a turn about y, so their turn the other way).
             render::DrawItem it{near, m, 0};
             if (turning && !to_body) to_body = render::inverse(body);
-            if (turning && !rim_hidden(rim_cover_, rim_discs_[size_t(w)], *to_body * m, to_body->transform_point(eye)))
+            const gt3r::race::Occluder& cover = has_rim_cover_ ? rim_cover_ : occluder_;
+            if (turning && !rim_hidden(cover, rim_discs_[size_t(w)], *to_body * m, to_body->transform_point(eye)))
                 it.spin_turn = std::clamp(s.wheels[w].spin_rate * step * ((w & 1) ? -1.0f : 1.0f), -6.2831853f, 6.2831853f);
             items.push_back(it);
             // Its filter's mask, for the face towards the eye.
@@ -1289,6 +1315,21 @@ void CarVisual::add_items(std::vector<render::DrawItem>& items, const CarState& 
             continue;
         }
         if (wheel) items.push_back({wheel, m, std::min(lod, kWheelLevels - 1)});
+    }
+}
+
+void CarVisual::build_rim_cover(const scene::Model& body, int occluder_lod) {
+    // body_cover() holds the same triangles as occluder_ when occluder_ is LOD 0 and LOD 0 has no alpha-tested,
+    // blended, alpha-only or depth-only primitives: rim_hidden then reads occluder_. (A large mod body's occluder_ is
+    // LOD 1, so its rims get a cover of their own from LOD 0.)
+    const auto own_cover = [&] { rim_cover_.add(body_cover(body)), rim_cover_.build(), has_rim_cover_ = true; };
+    if (occluder_lod != 0) return own_cover();
+    for (const scene::Mesh& mesh : body.meshes) {
+        if (mesh.lod != 0) continue;
+        for (const scene::Primitive& pr : mesh.primitives) {
+            if (pr.flags & (scene::kAdditive | scene::kNoDepthWrite)) continue;
+            if (pr.flags & (scene::kAlphaTest | scene::kAlphaBlend | scene::kAlphaOnly | scene::kDepthOnly)) return own_cover();
+        }
     }
 }
 

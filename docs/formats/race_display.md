@@ -325,12 +325,12 @@ and shows one, chosen from a **panel layout** number (0x3A18A8, 0x3A1970):
 | 1 | The other views (the chase views, the TV view); every two-player half above / below; a replay's other cameras that show meters | `RaceSimplePanel` (member 0xD58) | 320, 464, 640, 0 (2, 1) | Status message 320, 430, w 240 (2, 1); text line 320, 430, w 240 (2, 1); `RaceSteeringDisplay` (0x10E4) 320, 450, 85 x 85 (2, 2) |
 | 2 | Display mode 1 | `RaceSimplePanel`, reduced | 320, 463, 640, 0 (2, 1) | Status message 320, 400 (2, 1); tool tip bar (0x2DA0) 0, 480, 640 x 42 (0, 1) |
 | 3 | Two players side by side | `RaceSimplePanel`, split form | 213, 464, 426, 0 (6, 1) | Status message 203, 380 (6, 1); text line 203, 410, w 240 (6, 1) |
-| 4 | A car the program's hybrid test accepts (🔎 the Prius), outside replays | `RacePriusPanel` (member 0x39FC; `meter_prius_base_*`, 406 x 42) | 617, 459, 406 x 42 (1, 1) | Text line 24, 360, w 280 (4, 1) |
+| 4 | A car with the hybrid one-speed box (gearbox kind 3, 0x368398), outside replays | `RacePriusPanel` (member 0x39FC; `meter_prius_base_*`, 406 x 42) | 617, 459, 406 x 42 (1, 1) | Text line 24, 360, w 280 (4, 1) |
 
 The layout number: 1 for kind 8, 3 for kind 9, 2 for display mode 1; otherwise the view's (0 or
 1; in a replay the camera's, 0 for the car's in-car place alone), 1 when the display's test 0x3A1EE0 holds (its parts' bit 0x4
 while the display's byte +0x48 is 0 or 3), 4 for the hybrid car, and 1 again for a car with a flag
-of its own (0x3F9018, 🔎 not identified). Here: `screen_race.cpp` `driver_view`.
+of its own (0x3F9018, 🔎 not identified). Here: `screen_race.cpp` `driver_view` and `hybrid`.
 
 A panel places its parts itself when it is given its rectangle (constants in the panels' code,
 0x3A9008 and 0x3A7AB8). Below, L / R / C are the left edge, right edge and middle of the
@@ -455,6 +455,36 @@ steering picture `replay_sign_gtforce`) are shown in a given race: the race's ru
 options `race_display_meter`, `race_display_steering`, `race_display_g_meter`,
 `race_display_suggested_gear`, `race_display_map`, `race_display_time`, `race_display_lap`,
 `race_display_position` (the display's flag words at +0x5C / +0x60) decide; not read.
+
+### The hybrid's panel: `RacePriusPanel`
+
+Panel layout 4, for a car whose gearbox is the hybrid one-speed box (kind 3, the driveline's +0x12: 0x368398). The rectangle is
+617, 459, 406 x 42 with anchors (1, 1) (0x3A1970), so L = 211, R = 617, B = 459. The panel places its parts itself (vf7
+0x3A9F00) and draws them (vf6 0x3AA0A8):
+
+| Part (member) | Class | Drawn | x, y | Anchors |
+|---|---|---|---|---|
+| Base (+0x10) | picture | `meter_prius_base_kmph` or `meter_prius_base_mph`, color 1, 1, 1 | L, B - 42 | 0, 0 |
+| Speed (0x3C) | `RaceDigitalSpeedmeter` | `hc_20*108,108`, 0x80E3B896 | R - 300, B - 12 | 1, 1 |
+| Mileage (0x74) | `RaceGasMileageDisplay` | `hc_20*108,108`, 0x80B58F43: the value of 0 .. 99.9 x 10 rounded, as a tens digit (a space for 0), the units, a point and the tenths (0x3A99F0) | R - 145, B - 12 | 1, 1 |
+| Fuel (0xE0) | `RaceGasConsumptionDisplay` | `hc_20*108,108`, 0x800363FD: the value of 0 .. 9.999 x 1,000, `%4d` (0x3A9B90) | R - 36, B - 12 | 1, 1 |
+| Stability lamp (+0x24C) | picture | `meter_prius_vsc`, 0x800099FF | R, B | 1, 1 |
+| Brake lamp (+0x250) | picture | `meter_prius_brake`, 0x800000C8 | L, B | 0, 1 |
+| Energy monitor (0x150) | `RacePriusHybridDisplay` | `prius_monitor`, its palette relit | 26, 455 | 0, 1 |
+
+The figures end at their pens on the baseline (pen flags 2). Each picture `RaceDisplay::vf2` feeds the panel (0x39E704 ..
+0x39E898):
+
+- **Mileage**: the car's economy value (0x3684E8: F + 0x4BE, the display's figure of the last 30 steps, `rules_fuel.h`) x 0.1;
+  with a flag of the race's set (+ 0x1F85D, 🔎 which race) the value worked out from F + 0x4C4 / + 0x4C8 instead.
+- **Fuel**: the fuel burnt, F + 0x4C0, in the economy's unit (0x368518 → 0x472A78).
+- **The lamps** (0x39E2B4, 0x39E340): the stability lamp's byte is ASCC's status (car + 0x6FC, F + 0x5F8) by the table
+  0x6A0690 (0, 1, 3): 1 draws it at half, 3 blinking (+0x22C: 0.2 s periods lit for half, up at once and out in 0.07 s);
+  the brake lamp's is the handbrake past 0.25 (0x344658) by the table 0x6A06A0 (0, 2), drawn in full when not 0.
+- **The monitor** (0x368420): the box's flags (car + 0x790) as four values: bit 0, bits 1-2, bit 3, bits 4-5; and its store
+  (0x368498: car + 0x78C x 8, rounded) x 0.125. The monitor lights its palette's rows 0xD, 0xC, 0xB and 0xA's first two by
+  them in waves, three a second (0x3AA268), and the store's eight entries from 0x90 in 0x8000E3FA, the rest 0x80202020
+  (0x3AA6E8).
 
 ### Digital speed (`RaceDigitalSpeedmeter`)
 
