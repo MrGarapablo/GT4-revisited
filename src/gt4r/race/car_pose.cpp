@@ -124,8 +124,9 @@ CarState blend_states(const CarState& a, const CarState& b, float t) {
         const WheelState &p = a.wheels[w], &q = b.wheels[w];
         o.center = mix(p.center, q.center, t);
         o.steer = p.steer + (q.steer - p.steer) * t;
-        // The turn between the steps: the angles are kept within a turn either way (the sim takes a turn off past one,
-        // rules_wheels.cpp wheel_spin), so the step's difference by whole turns nearest the spin rate's over one step.
+        // The turn between the steps: the drawn angles are kept within a turn either way (sim::Session's fmod of the angle
+        // plus the rate's turn over a step; the rail simulation's past 1e4), so the step's difference by whole turns
+        // nearest the spin rate's over one step.
         float d = q.spin - p.spin;
         const float turn = 2 * kPi, expected = q.spin_rate * (1.0f / 60);
         d += turn * std::round((expected - d) / turn);
