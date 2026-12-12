@@ -344,6 +344,18 @@ centre (`draw_distance`), which reaches no further than the original on any axis
 leaves out what lies beyond 200 m towards the pole. 🔎 The panels' own plane needs the engine's cube drawn as the original's three
 panels (an engine change, not made).
 
+**The sky's lid** (0x44E528): the sky is drawn with the depth test on (enable 5) and the alpha test off (disable 4), between a clear
+of color and depth and a clear of depth only. Many courses' slot 23 is a band of strips up to some 55-75 degrees with a flat quad laid
+across under its top, farther out than the band. In some (Laguna Seca, Yosemite, 20r60r, the Paris courses, Route 5, Las Vegas,
+the ice arena, smtsouth; Prologue's 20r60r and Grand Canyon) the quad comes after the band in the packet; in others (Suzuka, Grand
+Valley and more) before it. ✔ The original's map shows the band's clouds over the quad either way (Laguna Seca's start, a roof seen
+from above, PCSX2): the quad lies farther out than the band (Laguna Seca's corners 1.05 m from the centre, the band's 0.84-0.93 m)
+and the sky is drawn with depth writes and the GEQUAL test (a GS dump of Laguna Seca's start: ZBUF unmasked, ZTST 2; the band's
+depth the greater at every pixel of the three panels where both are drawn), so the band wins wherever both are seen. Ours: the lid is drawn first
+(`reflection_sky_lids_first`, `CourseScene`), the sky without depth writes, so it fills only the band's open top; drawn last it covered
+the band from about 47 degrees up with the one dark texel spot it samples, a dark square on the roof. A lid there is an opaque triangle
+above the eye within 14 degrees of level, no corner higher than the band's top, the band's top below 85 degrees.
+
 ### Road reflection (slots 9, 13, 50)
 
 Code: `CourseScene::reflection_course` hands slots 9, 10, 13 and 14 to the shared engine's pass

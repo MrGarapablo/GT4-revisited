@@ -209,11 +209,13 @@ private:
     };
     // The scenery's animated models in `nodes` (null: all of them) shaped and in animated_.gpu, with those made before this frame.
     void make_animated(const std::vector<u16>* nodes) const;
-    // `cluts`: the set's color animations are played (clut_animations_).
+    // `cluts`: the set's color animations are played (clut_animations_). `adjust`: run on the built model before it is uploaded.
     std::unique_ptr<render::GpuModel> build(render::GpuContext& ctx, int slot, const std::string& label, bool keep, bool sheen,
-                                            gt3r::scene::Model* out = nullptr, AnimatedSet* animated = nullptr, bool cluts = false);
+                                            gt3r::scene::Model* out = nullptr, AnimatedSet* animated = nullptr, bool cluts = false,
+                                            void (*adjust)(gt3r::scene::Model&, const std::string&) = nullptr);
     std::unique_ptr<render::GpuModel> build_set(render::GpuContext& ctx, ByteSpan set, const std::string& label, bool keep, bool sheen,
-                                                gt3r::scene::Model* out = nullptr, AnimatedSet* animated = nullptr, bool cluts = false);
+                                                gt3r::scene::Model* out = nullptr, AnimatedSet* animated = nullptr, bool cluts = false,
+                                                void (*adjust)(gt3r::scene::Model&, const std::string&) = nullptr);
 
     Bytes data_;
     course::CourseFile file_;
