@@ -581,6 +581,18 @@ s64 Runtime::race_finished(const RaceResult& r) {
             ++s.rank_counts[0];
             day.b1 = 15, day.word = kNoTime;
             place = -1;
+            // 0x11A2D8 (0x11A168 for a player who did not finish): the others in finishing order, moved up, each with the
+            // place's points (getWeight) and its points so far (getPower); the player in the last row with no points.
+            const auto total = [&](int entry) { return entry >= 0 && size_t(entry) < s.series.entrants.size() ? s.series.entrants[size_t(entry)].points : 0; };
+            const auto put = [&](size_t i, const RaceResult::Finisher& f, s32 weight) {
+                QuickRow& q = work.rows[i];
+                q.car = f.car, q.paint = f.paint, q.weight = weight, q.power = total(f.entry);
+            };
+            size_t i = 0;
+            for (const RaceResult::Finisher& f : r.order)
+                if (f.entry != 0 && i < work.rows.size()) put(i, f, championship_points(d, int(i), series)), ++i;
+            for (const RaceResult::Finisher& f : r.order)
+                if (f.entry == 0 && i < work.rows.size()) put(i, f, 0), work.set("playerGridNumber", s32(i));
         } else {
             add_points(false);
             const int p = std::clamp(place, 0, 15);

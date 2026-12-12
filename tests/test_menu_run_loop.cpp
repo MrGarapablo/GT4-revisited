@@ -727,6 +727,45 @@ TEST(disc_gt_mode_loop_championship_tuning_car_grand_prix_taken_up_again) {
     CHECK(f.clean());
 }
 
+// A retired championship race: the others' rows moved up with their points, the player last with none (0x11A2D8); and
+// abandoning the kept championship clears its races run and points, so entering it again begins at Race 1 (#481).
+TEST(disc_gt_mode_championship_retired_rows_and_abandon) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    Flow f(*disc);
+    CHECK(f.gt_mode_with_a_car());
+    if (f.page() != "TopRoot") return;
+    menu::GameState& g = f.rt->game();
+    menu::RaceRequest q = g.race;
+    q.sequence = "championship", q.race = "pr_classic_0500", q.car = g.garage[0].car, q.garage_slot = 0;
+    menu::complete_race_request(*f.rt, q);
+    const std::string race1_course = q.course;
+    CHECK(!race1_course.empty());
+    // Retiring Race 1 awards 0 to the player and 10/6/4/3/2 to the opponents and exposes them on QuickWork::rows.
+    menu::start_quick_work(*f.rt, q);
+    menu::RaceResult retired;
+    retired.kind = menu::RaceResult::Kind::Championship, retired.series = "pr_classic_0500", retired.race = "pr_classic_0501";
+    retired.course = race1_course, retired.garage_slot = 0, retired.finished = false, retired.place = 5;
+    for (int i = 0; i < 6; ++i) retired.order.push_back({i == 5 ? 0 : i + 1, g.garage[0].car, 0, false, 0});
+    f.rt->race_finished(retired);
+    CHECK(g.series.races_run == 1 && g.series.entrants.size() == 6 && g.series.entrants[0].points == 0 && g.series.entrants[1].points == 10);
+    const menu::QuickWork& w = menu::quick_work(g);
+    CHECK(w.rows.size() == 6 && w.rows[0].weight == 10 && w.rows[0].power == 10 && w.rows[5].weight == 0 && w.rows[5].power == 0);
+    // Suspending, then abandoning via GT mode's abandonRace(), must clear series so re-entering starts at Race 1.
+    g.suspend_series(true);
+    CHECK(g.suspended == 1 && g.suspended_session == 1);
+    script::Vm& vm = f.rt->vm();
+    vm.call(vm.attribute(vm.lookup("game"), "abandonRace"), {});
+    CHECK(g.suspended == 0 && g.series.label.empty() && g.series.races_run == 0 && g.series.entrants.empty());
+    menu::RaceRequest fresh = q;
+    fresh.course = "tsukuba";
+    menu::complete_race_request(*f.rt, fresh);
+    CHECK(fresh.course == race1_course);
+    menu::start_quick_work(*f.rt, fresh);
+    CHECK(g.series.label == "pr_classic_0500" && g.series.races_run == 0 && g.series.entrants.empty());
+    CHECK(f.clean());
+}
+
 // A game saved while the scripts still named a course's page (as after its Free Run) and loaded later, when the menu stack
 // that page reads is empty: Gran Turismo mode opens on the map. The game's own pages to save on, the map and home, are kept.
 TEST(disc_gt_mode_loaded_on_a_course_page) {
