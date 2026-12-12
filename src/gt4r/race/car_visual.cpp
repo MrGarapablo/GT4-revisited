@@ -252,6 +252,26 @@ void mirror_z(scene::Model& m) {
     }
 }
 
+// A menus' rim's highlight layers (lit by the specular-only program whose byte is not clamped: scene::Material::
+// specular_local) as ordinary clamped highlights: made for the showroom's light, under a course's stronger one their bytes
+// pass 255 and the GS's low 8 bits wrap each channel on its own (magenta, green, cyan and yellow on the spokes' edges). The
+// lights' specular terms alone, clamped, from the infinite viewer: N.H's lobe wants about four times the exponent of the
+// reflected ray's, so the shininess is four times the layer's; the lighting's exponent steps (4, 8, 16) then give 16 for a
+// layer's shininess of 3 up, 8 from 1.5, else 4 (four times the layer's own step only from 3 to 6). Returns how many it changed.
+int clamp_rim_highlights(scene::Model& m) {
+    int n = 0;
+    for (scene::Mesh& mesh : m.meshes)
+        for (scene::Primitive& p : mesh.primitives) {
+            scene::Material& mat = p.material;
+            if (!mat.valid || !mat.specular_local) continue;
+            for (int k = 0; k < 3; ++k) mat.ambient[k] = mat.diffuse[k] = mat.emission[k] = mat.lamp_emission[k] = 0;
+            mat.shininess *= 4;
+            mat.specular_local = false;
+            ++n;
+        }
+    return n;
+}
+
 // Whether the wheel set's symbols name model `model` a mirror image ("SYM").
 bool is_mirror_model(ByteSpan set, u32 model) {
     if (set.size() < 0x60) return false;
@@ -697,6 +717,9 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
                     if (menu_set)
                         if (const std::optional<double> lit = gt3r::rim_light_one_sidedness(wheel); lit && *lit > kOneSidedRim) gt3r::even_rim_light(wheel);
                     if (near_rim ? (w & 1) != 0 : is_mirror_model(near_set, w)) mirror_z(wheel);
+                    if (menu_set)
+                        if (const int n = clamp_rim_highlights(wheel); n > 0 && w == 0)
+                            LOG_INFO("Car %s: the showroom wheels' highlight layers clamped (%d)", name.c_str(), n);
                 }
                 // The race wheel's colors on the showroom rim (race/rim_texture_transfer.h): the same wheel's nearest level,
                 // its still face, built and placed as the race's.
