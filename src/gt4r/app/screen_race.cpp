@@ -1060,7 +1060,7 @@ public:
         if (audio::RaceSound* sound = world_->sound()) {
             sound->forget_recording();
             // (built for its menus, the run is not begun yet: its page comes first)
-            if (built_ || setup_.sequence.empty()) sound->begin_run(audio::race_music(setup_.sequence, setup_.race, last_race_), int(flow_.setup().start));
+            if (built_ || setup_.sequence.empty()) sound->begin_run(audio::race_music(setup_.sequence, setup_.race, last_race_), int(flow_.setup().start), demo && setup_.demo_run);
             license_sounded_ = false;
         }
         split_prev_.clear(), split_first_.clear(), split_through_.clear(), split_steps_ = -1;
@@ -1073,7 +1073,9 @@ public:
         replaying_ = page_replay_ = false, over_ = false;
         event_steps_ = -1, license_line_ms_ = -1, machine_line_.clear(), machine_speed_ = gt3r::ee::F();
         release_past_line();
-        begin_start_camera(false);
+        // (a recorded race of the disc's, the Replay Theater's or the title's: the replay's opening shots, as the program's
+        // load_replay plays it as a replay; a license test's best lap goes past its hold unseen)
+        begin_start_camera(demo && setup_.demo_run && !is_license(setup_.sequence));
         heard_vel_.reset();
         if (net_) attach_online(net_); // (the world's session may be a new one)
     }
@@ -2375,7 +2377,10 @@ public:
     }
     // The music's caption shows (a replay, from 7.2 s to 17.6).
     static constexpr float kCaptionStart = 7.2f, kCaptionEnd = 17.6f;
-    bool caption_up() const { return replaying_ && view_time_ > kCaptionStart && view_time_ < kCaptionEnd; }
+    bool caption_up() const { return replay_shown() && view_time_ > kCaptionStart && view_time_ < kCaptionEnd; }
+    // A replay, or a recorded race of the disc's run again in its place (the Replay Theater's, the title's: the program's
+    // load_replay plays them as replays, the music's caption with them).
+    bool replay_shown() const { return replaying_ || (demo_run_ && setup_.demo_run); }
     bool diving() const { return viewing() && view_.style() == race::ReplayStyle::Dive && dive_loaded_ && !start_camera_.active(); }
     void begin_dive() {
         if (!dive_tried_) dive_tried_ = true, dive_loaded_ = world_->load_dive(dive_);
@@ -2434,7 +2439,7 @@ public:
         event_steps_ = split_steps_ = lead_gap_steps_ = gap_line_steps_ = -1; // (the display set up for another car: its lines cleared, vf54, its name shown)
         // (✔ the original's replay: a car chosen before the music's caption is over, under the opening card, between it and the
         // caption or under the caption, has no name, then or after.)
-        name_time_ = replaying_ && view_time_ < kCaptionEnd ? -1 : 0;
+        name_time_ = replay_shown() && view_time_ < kCaptionEnd ? -1 : 0;
         camera_.reset(cars[replay_focus_]);
         camera_prev_ = camera_;
         replay_camera_.reset();
@@ -4866,7 +4871,7 @@ public:
                 hud_state_.refuel = !race_->replaying() && race_->world().refuelling(0);
                 hud_state_.refuel_fuel = race_->world().fuel(0), hud_state_.refuel_tank = race_->world().tank(0);
                 hud_state_.tooltip = race_->replaying() ? std::string() : pit_open_ ? hud_->word("TOOLTIP|PitMenu") : hud_state_.refuel ? hud_->word("TOOLTIP|Refuel") : race_->watched() && race_->world().pit_stage(0) != 0 ? " " : std::string();
-                if (race_->replaying()) {
+                if (race_->replay_shown()) {
                     if (caption_for_.empty()) music_caption(app);
                     hud_state_.caption_title = caption_title_, hud_state_.caption_artist = caption_artist_;
                 } else {
@@ -6508,8 +6513,11 @@ private:
         audio::AppSound* app_sound = app.sound();
         caption_for_ = sound ? sound->report().music : std::string();
         if (caption_for_.empty()) caption_for_ = "-";
-        if (sound && sound->now_playing().yours()) { // (one of the player's songs: its tags)
-            sound->song_info(sound->now_playing(), caption_title_, caption_artist_);
+        // (one of the player's songs: its tags; nothing playing yet, a recorded race's piece chosen for its start, a replay's
+        // after a standing start: the run's first)
+        const audio::RaceSong song = !sound ? audio::RaceSong{} : sound->now_playing().valid() ? sound->now_playing() : sound->first_song();
+        if (song.yours() || (song.valid() && !sound->now_playing().valid())) {
+            sound->song_info(song, caption_title_, caption_artist_);
             return;
         }
         if (!sound || !app_sound) return;
