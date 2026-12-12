@@ -482,6 +482,9 @@ public:
         float jitter_x = 0, jitter_y = 0;
         gt3r::render::DrawOptions::Accumulate accumulate = gt3r::render::DrawOptions::Accumulate::Off;
         bool full_detail = false;
+        // The wheels drawn still, without their turning pictures or a showroom rim's turned copies (CarVisual::add_items at
+        // step 0): the photo's own shutter blurs them, by the cars' places across its time (ours, both photo modes).
+        bool still_wheels = true;
     };
     void set_lens(std::optional<Lens> lens) { lens_ = std::move(lens); }
     // The main view's running mean of pictures (the free photo mode's): how many it holds, a new one, its target freed, and the
