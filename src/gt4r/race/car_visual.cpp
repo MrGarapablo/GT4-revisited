@@ -338,21 +338,20 @@ render::Vec3 fit_point(const gt3r::BodyFit& f, render::Vec3 p) {
 // A mod's body of its own in place of the model's (a glTF: origin on the ground, the car facing +z, meters; the loader turns
 // it to this frame), moved down to the body frame's height (the ride height above the road: car_pose.cpp body_matrix). Keeps
 // any modder-authored LOD 0/1/2 nodes and generates LOD 1/2 automatically for single-LOD high-poly bodies. Its reflection
-// passes are weighed as the model's own paint's are: the course's factors, as GT4 draws a car (weigh_reflections).
+// passes are weighed as the model's own paint's are: the course's factors, as GT4 draws a car (weigh_reflections), except a
+// material whose settings give its pass rows of its own ([material.<name>] reflection_c0 / _c1), like a draw's own factors.
 scene::Model own_body(const ModCarBody& b, const CarSpec& spec, const std::string& name, bool generate_lods) {
     gt3r::GlbOptions go;
     go.paint = b.paint;
     go.generate_lods = generate_lods;
+    go.materials = b.materials;
+    go.car_body = true; // (an exported car's wheel nodes are left out: the car draws its own)
+    go.reflection_rows = std::array<float, 2>{1, 0}; // (the rows the course's factors take the place of)
     scene::Model m = gt3r::load_glb(*b.glb, go, name + "/own");
     const float down = 0.5f * (spec.ride_height[0] + spec.ride_height[1]) + b.lower;
     for (scene::Mesh& mesh : m.meshes) {
         if (mesh.lod < 0) mesh.lod = 0;
         for (scene::Vertex& v : mesh.vertices) v.pos[1] -= down;
-        for (scene::Primitive& p : mesh.primitives)
-            if (p.flags & scene::kEnvironmentMap) {
-                p.env_rows = true;
-                for (int i = 0; i < 3; ++i) p.env_c0[i] = 1, p.env_c1[i] = 0;
-            }
     }
     m.compute_bounds();
     return m;

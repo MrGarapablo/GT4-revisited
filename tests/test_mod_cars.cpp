@@ -102,6 +102,12 @@ TEST(mod_car_file) {
     CHECK(!db::parse_mod_car("[car]\nlabel = ok\nname = x\n", &error) && error.find("donor") != std::string::npos);
     CHECK(!db::parse_mod_car("[car]\nlabel = ok\nname = x\ndonor = y\n[raw.TIRESIZE]\n0 = 1\n", &error));
     CHECK(db::parse_mod_car("[car]\nlabel = ok\nname = x\ndonor = y\n[raw.chassis]\n0x1D = 120\n0x00:u16 = 4000\n", &error));
+    // [material.<name>]: a body of its own's lighting and reflection per material (the engine's GlbMaterialSettings).
+    const std::string base = "[car]\nlabel = ok\nname = x\ndonor = y\n";
+    const auto m = db::parse_mod_car(base + "[material.Paint]\nspecular = 2\nshininess = 16\nreflection_c1 = 0.4 0.4 0.4\n", &error);
+    CHECK(m && m->materials.size() == 1 && m->materials[0].name == "Paint" && m->materials[0].shininess == 16.0f);
+    CHECK(m && m->materials[0].reflection_c1 && (*m->materials[0].reflection_c1)[2] == 0.4f);
+    CHECK(!db::parse_mod_car(base + "[material.paint]\nreflection = 3\n", &error) && error.find("reflection") != std::string::npos);
     // A row's id is the label's, whatever else is loaded.
     CHECK(db::mod_row_id("a", "GENERIC_CAR", 0) == db::mod_row_id("a", "GENERIC_CAR", 0));
     CHECK(db::mod_row_id("a", "GENERIC_CAR", 0) != db::mod_row_id("b", "GENERIC_CAR", 0));
@@ -553,6 +559,7 @@ TEST(mod_car_body) {
 
     std::string list = write_car("gt4r_test_own_26.ini", "[car]\nlabel = gt4r_test_own_26\nname = Own `26\ndonor = _350z_03\n"
                                                          "[model]\nfile = models/own.glb\nlower_mm = 10\n"
+                                                         "[material.paint]\nreflection = 1\n"
                                                          "[paints]\nRed = #FF0000\nPearl White = #E7E5DF\nBlue = #0000FF\n");
     list += write_car("gt4r_test_long_26.ini", "[car]\nlabel = gt4r_test_long_26\nname = Long `26\ndonor = impreza_wrx_sti_00\n"
                                                "[body]\nlength_mm = 5200\nwheelbase_mm = 3100\nheight_mm = 1250\n");
@@ -585,6 +592,12 @@ TEST(mod_car_body) {
     // The body: its own, in the paint chosen.
     const std::optional<race::ModCarBody> own = race::mod_car_body(sdb, "gt4r_test_own_26", false, 0, 1);
     CHECK(own && own->glb && *own->glb == glb && !own->fit && std::fabs(own->lower - 0.01f) < 1e-6f);
+    CHECK(own && own->materials.size() == 1 && own->materials[0].reflection == 1.0f);
+    if (own) { // (its material settings tell its body apart)
+        race::ModCarBody other = *own;
+        other.materials[0].reflection = 0.5f;
+        CHECK(other.key() != own->key());
+    }
     if (own && own->paint) CHECK(std::fabs((*own->paint)[0] - 0xE7 / 255.0f) < 1e-6f);
     // Stretched: from the donor's dimensions to the car's.
     const std::optional<race::ModCarBody> longer = race::mod_car_body(sdb, "gt4r_test_long_26", false, 0, 0);

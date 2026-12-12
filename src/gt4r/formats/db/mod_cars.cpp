@@ -323,6 +323,17 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                 else if (key == "lower_mm") {
                     if (const auto n = num()) d.model_lower_mm = float(*n);
                 } else known = false;
+            } else if (sn.rfind("material.", 0) == 0) {
+                // [material.<name>]: the settings of the body's materials whose names contain <name>
+                const std::string name = sec.name.substr(9);
+                if (name.empty()) return fail("[" + sec.name + "]: give a material name ([material.paint])");
+                auto it = std::find_if(d.materials.begin(), d.materials.end(),
+                                       [&](const gt3r::GlbMaterialSettings& m) { return to_lower(m.name) == to_lower(name); });
+                if (it == d.materials.end()) it = d.materials.insert(d.materials.end(), gt3r::GlbMaterialSettings{name});
+                std::string e;
+                const int r = gt3r::parse_glb_material_key(*it, key, v, &e);
+                if (r < 0) return fail("[" + sec.name + "] " + e);
+                known = r > 0;
             } else if (sn == "lamps") {
                 std::string e;
                 const int r = gt3r::race::parse_lamps_key(d.lamps, key, v, &e);
