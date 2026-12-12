@@ -191,6 +191,37 @@ IB and IA, 0x11CB38 for the others; the choice in 0x10FBD8 by 0x38A3D0's class: 
 Here the Drive screen rebuilds the race on the next race's course (a test with its own car through
 the menus' request completion) and opens its menus.
 
+**A championship kept and taken up again.** The record of the championship left is at game+0x38BF8
+(save.md, game data 0x38870): +8 the label, +0x28 the kept flag, +0x29 the races run, +0x2A the race
+count, from +0x30 six entrants {u64 car, s32 paint, s32 points}, the player's first.
+- The sequence's start (0x1197B8): with the kept flag clear, 0x3EF0E8 makes the series anew from the
+  event's label: no races run, the race count from the label's third and fourth digits from the end,
+  the six entrants cleared, and the race of the session's code set (0x3BB440), which enters the field.
+  With the kept flag set, 0x119AE8 takes the record back: the label (0x3EF348), the races run and the
+  race count, the session's code (0x3EF388), and entrants 1 to 5 their car, paint and points (the
+  player's entrant only its points). The grid is then lined up by the entrants' cars (0x119008:
+  0x3EE9F8 when the kept flag is set, also with no race run); a new series keeps its drawn order. The
+  record keeps the entrants in their drawn order (0x119BD8 writes entry i to slot i, 0x119AE8 reads
+  slot i back to entry i); only the grid changes. ✔ The original (US disc, PCSX2), the Tuning Car Grand
+  Prix left before race 1: drawn, the NISMO R34 R-tune, RUF BTR, Opera S2000, Mine's Evo VI, Spoon
+  S2000, the player last; taken up again, the RUF, Opera, Spoon (2 kg/PS), NISMO, Mine's (3), the
+  player last; taken up again after race 1, race 2 (Fuji Speedway '90s, the event's second course)
+  in that same order, whatever the points.
+- The session's code (0x3EF388) is the series' label with its last two digits races run + 1. Each race
+  of a series has its own RACE row by that code ("jp_mazda_roadster_0504" the cup's fourth race), whose
+  first code is its course: the order of the courses is the event's own, nothing drawn or saved.
+- Exit (0x119618): when no race was run since the menus opened (the race's work +0x480 0) the series
+  is kept as it is; after a race it is kept with the races run counted (0x3EF088), or closed when that
+  race was its last (0x3EF330). 0x119BD8 always writes the kept flag; when kept, it writes the rest of
+  the record: the label, the races run, the race count and the six entrants, whatever the races run (a
+  championship left before its first race is kept with its field). RETIRE_CHAMPIONSHIP and a series run
+  to its end write the flag clear.
+
+Ours: `menu::start_quick_work` names the series at the sequence's start, the Drive screen records the
+field it draws (`menu::record_championship_field`), `GameState::suspend_series` keeps or closes it,
+`menu::complete_race_request` takes the session's course from its RACE row, and
+`menu::resumed_championship_field` enters the kept entrants again.
+
 **What a license test's page shows behind it.** The test's page (project `quick-license`, 0x11D1B8) runs the race in
 mode 2, the replay of the last run: the replay's start shots round the car, then the course's replay cameras, with no race
 display; before the first run, the test's demonstration under the same cameras (✔ the original on a console: the B-1 page,
