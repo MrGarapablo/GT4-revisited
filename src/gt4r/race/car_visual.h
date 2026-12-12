@@ -116,11 +116,16 @@ public:
         // C0 >= 0: the draw's factors written on those passes instead (a race: the course's Env0 +0x34 and
         // +0x34 x +0x30, 0x397CE0), for a draw whose own factors stay C0 = 1, C1 = 0.
         float reflection_c0 = -1, reflection_c1 = 0;
+        // The reflection passes weighted by the frame alpha, as the GS's ALPHA 0x58 reads it (gtm1::Options::frame_alpha_reflection):
+        // per pixel, where the GPU context has a stencil (render::GpuContext::stencil()), which the renderer needs for it.
+        bool frame_alpha = false;
         bool driver = false; // draw the driver
         // A Gran Turismo 3 car file's brake parts (Prologue's cars): the disc's race/brake.bin. Empty: none drawn.
         ByteSpan brake_parts;
         // A mod car's body (mod_car_body.h): the model's stretched, or one of its own in its place. Null: the file's.
         std::shared_ptr<const ModCarBody> mod_body;
+        // Generate automatic LOD 1/2 for single-LOD high-poly glTF mod bodies ([video] generate_mod_lods).
+        bool generate_mod_lods = false;
         // Work out the bonnet camera's seats from the body (hood_profile): a race's cars, which a custom camera may ride.
         bool hood_profile = false;
     };
@@ -366,6 +371,7 @@ private:
     float wing_scale_ = 1;
     int wing_lods_ = 1;
     int lod_levels_ = 0;
+    int part_levels_ = 1; // the brake parts' and the links' levels
     int lods_ = 1;
     bool gt3_file_ = false; // a Gran Turismo 3 car file (Prologue's): its models' y = 0 is the road
     // The body's moving parts: its script, the shapes under a turn by a register (each a model of its own, drawn turned

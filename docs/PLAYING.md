@@ -156,7 +156,8 @@ Every change is applied at once and kept in `config.ini`; the 3D renderer is tak
   race display's layout and course map, the race's menus (pause, pit, results, Race Monitor), the 3D views and every other picture stay as they are); vsync; the frame rate (the display's, or about 60 on a faster one); a frame
   rate counter; gamma over the whole picture; anti-aliasing; anisotropic filtering; the 3D views' resolution, and
   whether it is lowered while the GPU is too slow; the menus' cars and prizes at the 3D resolution or the
-  console's 640x448; showroom wheels in races (cars up close get the detailed rims and tires of the car menus; off: the race
+  console's 640x448; the draw distance in races (Original: the game's own; Unlimited: the rest of the course too, in races and replays, for
+  more work each frame); showroom wheels in races (cars up close get the detailed rims and tires of the car menus; off: the race
   wheels, flat rims with painted spokes; on except on phones and tablets); the 3D renderer.
 - *Audio*: the output device; the music's and the effects' volume, on top of the game's own options (both at 100% to start, so the
   game's own option levels are what plays); whether sounds behind you
@@ -192,12 +193,16 @@ fps_resolution = off     ; on: the frame rate counter shows the 3D resolution to
 gamma = 1.00             ; 0.50 .. 2.00
 msaa = 4                 ; 1 | 2 | 4 | 8
 anisotropy = 4           ; 1 | 2 | 4 | 8 | 16
+texture_compression = off ; on: large textures without transparency (mod cars, texture packs) in a quarter of the video memory
+                         ;   (tried on the GPU first: one that draws them wrong keeps them uncompressed)
 render_scale = auto      ; auto | 0.5 .. 4.0
 dynamic_resolution = off ; on | off
 menu_models = screen     ; screen (at the 3D resolution) | console (640x448)
 gpu = auto               ; auto | gles | gles_driver | off
 texture_packs = on       ; on | off
 car_detail = original    ; original (the game's own rule) | high (more while the frame rate holds) | full (every car's nearest model)
+generate_mod_lods = off  ; on: simpler far models made for detailed .glb mod cars without their own (car_detail original, high)
+draw_distance = original ; original (the game's visibility lists and far plane) | unlimited (full course scenery, proxies filtered)
 showroom_wheels = on     ; on | off (phones and tablets: off)
 heat_haze = off          ; on | off (replays, as the three below)
 replay_vignette = on     ; on | off
@@ -379,6 +384,13 @@ A mod car can choose its default rim with `[model] wheel = <label>`: a wheel fro
 The menus and races use it when no other wheel is fitted; a wheel selected in GT Auto or for a race entry takes
 precedence. Without this setting the body car's wheels are kept. The wheel pack must also be installed and enabled.
 A missing rim falls back to the body car's wheels, with a warning in the log.
+
+Custom `.glb` bodies plug into GT4's race LOD system (mid-distance LOD 1, far and rear-view mirror LOD 2, and the
+`Car detail` frame-rate budget): author your own levels under `LOD 0`, `LOD 1`, and `LOD 2` nodes in the `.glb`
+(see GT3 Revisited's `MODDING.md` "Levels of detail (LODs)"). For single-LOD high-poly meshes (over 20,000 triangles)
+that do not include authored LODs, players can opt into automatic LOD 1 and LOD 2 generation on load via **Settings →
+Display → Generate LODs for mod cars** (`[video] generate_mod_lods = on`, off by default; used when **Car detail in
+races** is `Original` or `High`), keeping LOD 0 untouched close up and in menus/photo mode.
 
 `[lamps]` is the same section as GT3 Revisited's (its MODDING.md "Lamps"): `head =` (every lamp lit with the lights on,
 markers and a racing car's rear light too), `tail =` (the rear lamps lit with the lights on) and `brake =` (lit while

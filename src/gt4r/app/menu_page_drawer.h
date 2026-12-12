@@ -22,6 +22,7 @@
 #include "gt4r/menu/font.h"
 #include "gt4r/menu/game.h"
 #include "gt4r/menu/project.h"
+#include "gt4r/menu/picture_place.h"
 #include "gt4r/menu/pointer.h"
 #include "gt4r/menu/runtime.h"
 #include "gt4r/menu/text_layout.h"
@@ -305,7 +306,7 @@ private:
     // of corners whole (0x49A150: 255 makes it twice as bright, up to white).
     // `uv`: the picture's coordinates of the four corners clockwise from the top left (mImageFace's `texcoord`); none: the
     // whole picture. `held`: the picture itself; else `path`'s of the page, or with `from_disk` of the disc.
-    void image(const std::string& path, const Rect& at, const std::vector<Rgba>& colors, float opacity, bool add, const SDL_FPoint* uv = nullptr,
+    void image(const std::string& path, Rect at, const std::vector<Rgba>& colors, float opacity, bool add, const SDL_FPoint* uv = nullptr,
                bool from_disk = false, const gt3r::Tex1::Image* held = nullptr, float base_w = -1.0f, bool widen = true) {
         const gt3r::Tex1::Image* img = held ? held : path.empty() ? nullptr : from_disk ? disk_image(path) : pack_image(path);
         SDL_Texture* t = texture(img, path);
@@ -317,7 +318,16 @@ private:
         const SDL_BlendMode blend = add ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND;
         // Convert un-animated page width (640-wide canvas) to 480-wide UI units so widening never depends on
         // offscreen target pixel scale (transitions, car fades) or zoom/bounce animation.
-        const float layout_w = (base_w >= 0 ? base_w : at.w) * (shape::kPageWidth / 640.0f);
+        float layout_w = (base_w >= 0 ? base_w : at.w) * (shape::kPageWidth / 640.0f);
+        // A pack's picture is drawn wider when its art is narrow against the disc's, whatever its size (not a plate or a background
+        // that fills its box as the disc's does), and then with its art on the disc's, not only its middle.
+        if (widen && shape::g_widen) {
+            const auto disk = disk_places_.find(img);
+            if (const menu::PicturePlace* place = disk != disk_places_.end() ? &disk->second : project_ ? project_->place(img) : nullptr) {
+                widen = place->narrow, layout_w = 0;
+                if (widen && !uv) at.x += place->move(shape::factor(t, 0, 0)) * at.w;
+            }
+        }
         if (m_.identity() && !uv && !corners && at.w >= 0 && at.h >= 0) {
             SDL_SetTextureColorMod(t, tint.r, tint.g, tint.b);
             SDL_SetTextureAlphaMod(t, u8(std::clamp(tint.a * opacity, 0.0f, 255.0f)));
@@ -400,7 +410,9 @@ private:
                     if (auto replacement = gt3r::texture_pack::pcsx2_ui_picture(set, gs, 0)) {
                         if (!fonts_.count("hn_14"))
                             for (u32& c : replacement->rgba) c = (c & 0x00ffffffu) | ((c >> 24) * 63 / 128) << 24;
+                        const std::optional<menu::PicturePlace> place = menu::PicturePlace::of_wide(*replacement, set, gs);
                         slot = std::make_unique<gt3r::Tex1::Image>(std::move(*replacement));
+                        if (place) disk_places_.emplace(slot.get(), *place);
                     } else {
                         if (!fonts_.count("hn_14")) set.upload(menu::Project::face_alpha(set, *data), gs);
                         slot = std::make_unique<gt3r::Tex1::Image>(set.decode(gs, 0));
@@ -912,7 +924,7 @@ private:
     }
 
     // A face is drawn in its parent's state, any other widget in its own (0x231508), shown by its condition (0x265DC8).
-    void widget(const LiveWidget& live, const Rect& parent, float opacity, const Rect& clip, int parent_state) {
+    void widget(const LiveWidget& live, const Rect& parent, float opacity, const Rect& clip, int parent_state, bool on_plate = false) {
         const Widget& w = live.data;
         const int state = menu::drawn_state(live, parent_state) | forced_;
         if (w.has("visible") && w.number("visible") == 0) return;
@@ -985,7 +997,7 @@ private:
                 fill({640, at.y, beside, at.h}, black, face, false);
                 set_clip(clip);
             }
-            image(w.text("image_path"), at, colors, face, add, has_uv ? uv : nullptr, w.number("from_disk") != 0, chunk, base_at.w);
+            image(w.text("image_path"), at, colors, face, add, has_uv ? uv : nullptr, w.number("from_disk") != 0, chunk, base_at.w, !on_plate);
         }
         else if (t == "FrameImageFace") frame(w, at, colors, face, add);
         else if (t == "ToolTipFace" && w.number("detached") == 0 && w.text("value").empty() && w.text("text").empty() && !w.has("key")) {
@@ -1030,12 +1042,23 @@ private:
             set_clip(inner);
         }
         const bool open_menu = t == "OptionMenu" && w.number("is_popuped") != 0;
+        // A texture pack's plate (a picture that fills its box, not drawn wider): the pictures over it are drawn to match it, the
+        // A-spec and B-spec over an event ticket's. Not the whole page's background.
+        std::optional<Rect> plate;
         for (const auto& c : live.children) {
             if (open_menu && c->name == "popup") {
                 over_.push_back({c.get(), at, opacity, state, m_});
                 continue;
             }
-            widget(*c, at, opacity, inner, state);
+            bool over = false;
+            if (shape::g_widen && c->data.type == "ImageFace") {
+                Rect r = at;
+                if (const std::optional<Rect> g = c->data.rect("geometry")) r = {at.x + g->x, at.y + g->y, g->w, g->h};
+                over = plate && r.x >= plate->x - 1 && r.y >= plate->y - 1 && r.x + r.w <= plate->x + plate->w + 1 && r.y + r.h <= plate->y + plate->h + 1;
+                if (const std::string path = c->data.text("image_path"); !path.empty() && c->data.number("from_disk") == 0 && r.w < 640)
+                    if (const menu::PicturePlace* place = project_->place(project_->image(page_, path)); place && !place->narrow) plate = r;
+            }
+            widget(*c, at, opacity, inner, state, over);
         }
         if (clips) set_clip(clip);
     }
@@ -1096,6 +1119,7 @@ private:
     };
     std::map<const LiveWidget*, Clock> clocks_;
     std::map<std::string, std::unique_ptr<gt3r::Tex1::Image>> disk_images_;
+    std::unordered_map<const gt3r::Tex1::Image*, menu::PicturePlace> disk_places_; // of the texture packs' among them
     std::set<std::string> tried_;
     std::string page_;
 };

@@ -436,6 +436,16 @@ the paint. Checked by picture from the original's eye in
 `07-courses/state_grand_canyon_chase` (`eye=`): the ridge, the trees and the far camper vans as the original's. Which
 lists belong to which view, from the draw routines:
 
+**Unlimited draw distance** (`[video] draw_distance = unlimited`, ours alone; one-view races and replays, not a photo's
+pictures): the view's list is drawn whole as above, then every other slot 1 model of the course, less three kinds
+(`CourseProxyFilter`, test `course_proxy_filter_rules`): models no slot 2 list names (another layout's, placeholders); the far
+models of a place that also has a near one (two models whose boxes overlap by half or more of the smaller and that no list names
+together; with slot 8, the one slot 8 never names; otherwise the one with fewer triangles against its rivals'); and the models
+standing in for one the view's list names (the list's far model stays, its near rival is not added). So nothing the original
+draws from the camera's place goes missing; the filter only picks what is added. Those lists fade as the game's own do. The
+added models outside the view, or behind solid walls and hills within 250 m drawn into a 128 x 72 depth picture, are skipped;
+the far plane and the cones' and boards' 400 m become 15,000 m; the billboards follow the models.
+
 | Slot | For | View |
 |---|---|---|
 | 2 | slot 1 | the race view (and the `GTFX` lamp lists) |

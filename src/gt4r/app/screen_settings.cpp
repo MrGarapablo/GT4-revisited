@@ -294,6 +294,9 @@ private:
             if (aniso >= kAniso[i]) at = i;
         rows_.choice("Anisotropic filtering", {"None", "2x", "4x", "8x", "16x"}, at, [set](size_t i) { set([&](auto& n) { n.anisotropy = kAniso[i]; }); }).enabled =
             app.gpu() && app.gpu()->anisotropy_supported();
+        rows_.choice("Texture compression", {"Off", "On"}, v.texture_compression,
+                     [set](size_t i) { set([&](auto& n) { n.texture_compression = i == 1; }); })
+            .enabled = app.gpu() && app.gpu()->texture_compression_supported();
         int pw = 0, ph = 0;
         SDL_GetWindowSizeInPixels(app.window(), &pw, &ph);
         const float automatic = gt3r::platform::auto_render_scale(pw, ph, gt3r::platform::is_mobile());
@@ -309,6 +312,10 @@ private:
 
         rows_.choice("Car detail in races", {"Original", "High", "Full"}, size_t(v.car_detail),
                      [set](size_t i) { set([&](auto& n) { n.car_detail = settings::CarDetail(i); }); });
+        rows_.choice("Generate LODs for mod cars", {"Off", "On"}, v.generate_mod_lods,
+                     [set](size_t i) { set([&](auto& n) { n.generate_mod_lods = i == 1; }); });
+        rows_.choice("Draw distance in races", {"Original", "Unlimited"}, size_t(v.draw_distance),
+                     [set](size_t i) { set([&](auto& n) { n.draw_distance = settings::DrawDistance(i); }); });
         rows_.choice("Showroom wheels in races", {"Off", "On"}, v.showroom_wheels, [set](size_t i) { set([&](auto& n) { n.showroom_wheels = i == 1; }); });
         rows_.choice("Loading pages", {"Quick", "Original"}, !v.quick_loading, [set](size_t i) { set([&](auto& n) { n.quick_loading = i == 0; }); });
 
