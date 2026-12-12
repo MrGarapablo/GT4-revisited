@@ -5924,6 +5924,7 @@ private:
         settings_ = menu::settings_from(setup_.options);
         pictures_from_options(setup_.options);
         if (race_) race_->set_sound_options(setup_.options);
+        if (hud_ && !setup_.options.empty()) hud_->set_mph(std::string(settings_.velocity.name).find("mph") != std::string::npos);
     }
 
     void settings_back() {
@@ -6227,6 +6228,9 @@ private:
         // The command the scripts chose (the sequences' tables: docs/formats/race_flow.md).
         const std::string command = w.take_command();
         menus_->game().during_quick_menu = false;
+        // The pause's picture changes into the options before a project of the menus opens (its Options page shows them, and
+        // options_back reads them again on the way back).
+        pictures_to_options(menus_->game().options);
         const bool session_over = session_kind() && w.get("IsSessionFinished") == 1;
         if ((command == "COMMAND_START" || command == "COMMAND_SPECTATOR") && session_over) {
             // A Gran Turismo mode race already run: the page as before a race, no run.
