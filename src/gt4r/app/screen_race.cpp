@@ -56,6 +56,7 @@
 #include "gt4r/save/game_data.h"
 #include "gt4r/save/best_lap_card.h"
 #include "gt4r/save/codec.h"
+#include "gt4r/save/host_files.h"
 #include "gt4r/sim/record_image.h"
 #include "gt4r/race/replay_file.h"
 #include "gt4r/formats/replay/demonstration_prologue.h"
@@ -103,7 +104,6 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
-#include <fstream>
 #include <iterator>
 #include <array>
 #include <optional>
@@ -4264,12 +4264,9 @@ public:
             }
         } else if (!setup_.replay_file.empty()) {
             try {
-                std::FILE* fp = std::fopen(setup_.replay_file.c_str(), "rb");
-                if (!fp) throw FormatError("cannot open " + setup_.replay_file);
-                Bytes b;
-                u8 buf[65536];
-                for (size_t n; (n = std::fread(buf, 1, sizeof buf, fp)) > 0;) b.insert(b.end(), buf, buf + n);
-                std::fclose(fp);
+                std::optional<Bytes> read = host::read(setup_.replay_file);
+                if (!read) throw FormatError("cannot open " + setup_.replay_file);
+                const Bytes b = std::move(*read);
                 // (a replay of the original's, from its memory card: run again from its records)
                 if (!race::ReplayFile::is_replay(b)) saved_replay_ = load_recorded_race(app, setup_, b);
                 else {
@@ -6216,8 +6213,7 @@ private:
             loading_ghost_ = false;
             if (std::string& path = menus_->game().replay_file; !path.empty()) {
                 try {
-                    std::ifstream in(path, std::ios::binary);
-                    const Bytes b((std::istreambuf_iterator<char>(in)), {});
+                    const Bytes b = host::read(path).value_or(Bytes{});
                     const std::optional<Bytes> body = save::unscramble(b, 0, save::FileKind::Replay);
                     std::string why;
                     const std::optional<replay::Demonstration> d = body && app.disc() ? replay::Demonstration::parse(*body, sim::Program::load(*app.disc()), &why) : std::nullopt;
@@ -6353,8 +6349,7 @@ private:
             logger_load_ = -1;
             if (std::string& path = g.replay_file; !path.empty()) {
                 try {
-                    std::ifstream in(path, std::ios::binary);
-                    const Bytes b((std::istreambuf_iterator<char>(in)), {});
+                    const Bytes b = host::read(path).value_or(Bytes{});
                     const std::optional<Bytes> body = save::unscramble(b, 0, save::FileKind::Replay);
                     std::string why;
                     const std::optional<replay::Demonstration> d = body && app.disc() ? replay::Demonstration::parse(*body, sim::Program::load(*app.disc()), &why) : std::nullopt;
@@ -6605,16 +6600,14 @@ private:
         write_replay(app, race_->replay_file(sequence_, q ? q->race : std::string()), {});
     }
     bool write_replay(App& app, const race::ReplayFile& file, const std::string& over) {
-        const std::string folder = app.save_dir() + "/replays";
-        SDL_CreateDirectory(folder.c_str());
+        const std::string folder = app.save_dir() + "replays";
+        host::make_dirs(folder);
         char stamp[32];
         const std::time_t now = std::time(nullptr);
         std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", std::localtime(&now));
         const std::string path = over.empty() ? folder + "/" + setup_.course + "-" + stamp + ".gt4rrep" : over;
         const Bytes b = file.encode();
-        if (std::FILE* fp = std::fopen(path.c_str(), "wb")) {
-            std::fwrite(b.data(), 1, b.size(), fp);
-            std::fclose(fp);
+        if (host::write(path, b)) {
             last_saved_ = path;
             LOG_INFO("Drive: the replay saved to %s (%zu bytes)", path.c_str(), b.size());
             return true;
