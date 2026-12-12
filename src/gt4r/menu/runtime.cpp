@@ -12,6 +12,7 @@
 
 #include "gt4r/menu/no_card.h"
 #include "gt4r/menu/runtime_internal.h"
+#include "gt4r/save/host_files.h"
 
 #include "base/log.h"
 
@@ -138,22 +139,12 @@ Runtime::~Runtime() {
 void Runtime::save_options() {
     if (config_.data_dir.empty()) return;
     const std::string file = config_.data_dir + "/gt4r-options.txt";
-    if (std::FILE* f = std::fopen(file.c_str(), "wb")) {
-        const std::string t = game_->options_text();
-        std::fwrite(t.data(), 1, t.size(), f);
-        std::fclose(f);
-    } else note("the options could not be kept in " + file);
+    if (!host::write_text(file, game_->options_text())) note("the options could not be kept in " + file);
 }
 
 void Runtime::load_options() {
     if (config_.data_dir.empty()) return;
-    std::FILE* f = std::fopen((config_.data_dir + "/gt4r-options.txt").c_str(), "rb");
-    if (!f) return;
-    std::string t;
-    char buf[4096];
-    for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) t.append(buf, n);
-    std::fclose(f);
-    game_->options_from_text(t);
+    if (const std::optional<std::string> t = host::read_text(config_.data_dir + "/gt4r-options.txt")) game_->options_from_text(*t);
 }
 
 void Runtime::note(std::string line) {

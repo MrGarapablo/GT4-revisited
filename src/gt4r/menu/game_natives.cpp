@@ -18,6 +18,7 @@
 #include "gt4r/menu/game_settings.h"
 #include "gt4r/save/card_image.h"
 
+#include "gt4r/save/host_files.h"
 #include "gt4r/save/memory_card.h"
 #include "disc/core_image.h"
 
@@ -1217,8 +1218,7 @@ save::Result GameNatives::load_game() {
 save::GameSave& GameNatives::card2() {
     if (!card2_save) {
         std::string dir = config.data_dir.empty() ? std::string() : config.data_dir + "/memorycard2";
-        std::error_code ec;
-        if (!dir.empty() && !std::filesystem::is_directory(dir, ec)) dir.clear();
+        if (!dir.empty() && !host::is_dir(dir)) dir.clear();
         card().connected(); // (the first card's set-up: the product)
         const save::SaveLibrary games = library();
         // Without a console's card: another saved game, the one saved last.
@@ -1389,9 +1389,8 @@ Value GameNatives::make_card_manager(Args a) {
         if (!console) return 7999; // (8,000 is the scripts' unformatted card)
         if (!real()) return s->card.free_kb;
         s32 used = 1 + std::max(0, self->card().used_kb());
-        std::error_code ec;
         for (const std::string& f : saved_replays(self->rt.data_dir()))
-            if (!f.ends_with(".gt4rrep")) used += s32((std::filesystem::file_size(f, ec) + 1023) / 1024);
+            if (!f.ends_with(".gt4rrep")) used += s32((host::size(f).value_or(0) + 1023) / 1024);
         used += photos_kb(self->rt);
         return std::max(0, 8000 - used);
     };

@@ -169,7 +169,9 @@ Every change is applied at once and kept in `config.ini`; the 3D renderer is tak
   and as its pause closes.
 - *Disc & saves*: the disc in use, whether its files are a tested release's own and whether the image is complete; the
   disc images opened before (Cross opens one, Square takes it off the list); the folder the games, replays and photos
-  are kept in (a new one gets a copy of what it does not have; nothing is written over); the server of the races over the
+  are kept in, such as one a sync app (Syncthing, a cloud drive) keeps the same on your other devices (a new one gets a copy of
+  what it does not have; nothing is written over; on Android any folder the system's folder picker offers, kept through its
+  app); the server of the races over the
   internet (`gt3r.gameversions.com` until you choose another, or none); what opens at the start; the data
   folder; the log of this session and of the one before (`gt4r.log`, `gt4r.prev.log` in the data folder: an uncaught error or
   a crash is its last line; your name is taken out of the paths); the version. *Updates*: *Check for updates* at startup
@@ -230,7 +232,7 @@ next_race = next         ; next | same
 show_song = on           ; on | off (the song on the race's pause, L1 / R1 there)
 race_song =              ; the song the last race ended on (disc:<piece> or yours:<id>)
 [saves]
-folder =                 ; empty: the data folder
+folder =                 ; empty: the data folder (Android: a picked folder's content:// tree URI)
 [game]
 start = game             ; game | hub
 ```
