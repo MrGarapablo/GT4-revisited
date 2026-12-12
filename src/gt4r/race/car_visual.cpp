@@ -325,6 +325,7 @@ scene::Model own_body(const ModCarBody& b, const CarSpec& spec, const std::strin
     go.paint = b.paint;
     go.generate_lods = generate_lods;
     go.materials = b.materials;
+    go.car_body = true; // (an exported car's wheel nodes are left out: the car draws its own)
     go.reflection_rows = std::array<float, 2>{1, 0}; // (the rows the course's factors take the place of)
     scene::Model m = gt3r::load_glb(*b.glb, go, name + "/own");
     const float down = 0.5f * (spec.ride_height[0] + spec.ride_height[1]) + b.lower;
