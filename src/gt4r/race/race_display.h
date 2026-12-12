@@ -175,6 +175,9 @@ struct Blinker {
 // out in 0.15 s.
 Blinker suggested_gear_blinker();
 Blinker shift_lamp_blinker();
+// The hybrid panel's stability lamp (RacePriusPanel 0x3A9D80, +0x22C): 0.2 s periods lit for half, up at once (the program's
+// 1 / 0) and out in 0.07 s.
+Blinker hybrid_lamp_blinker();
 
 // The odometer's figure in the driver's views (RaceDisplay::vf2 0x39E234 into RaceOdometer, six digits): the car's odometer in
 // meters as tenths of a mile (160 m each) or of a kilometer (100 m), at most 999,999,999 (0x3434C8), over 10, at most 999,999.

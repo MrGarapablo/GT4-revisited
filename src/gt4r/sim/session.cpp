@@ -1045,6 +1045,7 @@ void Session::step_once(std::span<const race::CarInput> inputs, const Decider& d
     // (❓ the race flow counts its countdown down after the step)
     if (countdown_ > 0) --countdown_;
     if (!countdown) ++steps_;
+    ++run_steps_;
 }
 
 void Session::step(std::span<const race::CarInput> inputs, float dt) {
@@ -1341,7 +1342,7 @@ std::unique_ptr<Session> Session::solo(size_t car) const {
     s->crossings_set_ = crossings_set_;
     if (car < back_.size()) s->back_ = {back_[car]};
     s->loose_ = loose_, s->course_kind_ = course_kind_, s->course_road_ = course_road_;
-    s->steps_ = steps_;
+    s->steps_ = steps_, s->run_steps_ = run_steps_;
     return s;
 }
 
