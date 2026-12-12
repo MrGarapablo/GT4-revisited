@@ -200,7 +200,13 @@ count, from +0x30 six entrants {u64 car, s32 paint, s32 points}, the player's fi
   With the kept flag set, 0x119AE8 takes the record back: the label (0x3EF348), the races run and the
   race count, the session's code (0x3EF388), and entrants 1 to 5 their car, paint and points (the
   player's entrant only its points). The grid is then lined up by the entrants' cars (0x119008:
-  0x3EE9F8 when the kept flag is set, also with no race run); a new series keeps its drawn order.
+  0x3EE9F8 when the kept flag is set, also with no race run); a new series keeps its drawn order. The
+  record keeps the entrants in their drawn order (0x119BD8 writes entry i to slot i, 0x119AE8 reads
+  slot i back to entry i); only the grid changes. ✔ The original (US disc, PCSX2), the Tuning Car Grand
+  Prix left before race 1: drawn, the NISMO R34 R-tune, RUF BTR, Opera S2000, Mine's Evo VI, Spoon
+  S2000, the player last; taken up again, the RUF, Opera, Spoon (2 kg/PS), NISMO, Mine's (3), the
+  player last; taken up again after race 1, race 2 (Fuji Speedway '90s, the event's second course)
+  in that same order, whatever the points.
 - The session's code (0x3EF388) is the series' label with its last two digits races run + 1. Each race
   of a series has its own RACE row by that code ("jp_mazda_roadster_0504" the cup's fourth race), whose
   first code is its course: the order of the courses is the event's own, nothing drawn or saved.
