@@ -960,6 +960,40 @@ TEST(sound_race_standing_start_replay) {
     CHECK(played.size() == 3 && played[2].first == library->stream_file(goal, 0) && near(played[2].second, table, 1e-6));
 }
 
+// A recorded race of the disc's run again as its replay (the Replay Theater's, issue #558): heard with the replay's options
+// (the race's music at 0 does not silence it), its first piece chosen at once for the caption, played at the start after
+// the jingle and the count.
+TEST(sound_race_recorded_race_as_replay) {
+    Disc* disc = nullptr;
+    for (Disc* d : test::reference_discs())
+        if (d->info().game == Game::GT4 && d->volume().find("bgm/us/ads.inf")) disc = d;
+    if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
+    gt3r::Vfs vfs(&disc->volume());
+    audio::OfflineSound s(false);
+    auto library = std::make_shared<audio::SoundLibrary>(vfs);
+    std::vector<std::pair<std::string, float>> played;
+    audio::StreamPlayer music;
+    music.play = [&](const std::string& path, bool, float level) { return played.emplace_back(path, level), true; };
+    audio::RaceSound sound(vfs, s.mixer(), s.driver(), library, audio::RaceSoundTables::from_core(disc->read_program()), music);
+    audio::RaceSoundOptions o;
+    o.music = 0, o.replay_music = 128;
+    sound.set_options(o);
+    const int racing = sound::stream_group("racing"), start = sound::stream_group(audio::race_start_group(audio::RaceMusic::Race));
+    const size_t pieces = library->streams().groups[size_t(racing)].size();
+    sound.set_playlist(std::make_shared<audio::RacePlaylist>(audio::RacePlaylist::in_order(pieces, {20, 16})));
+    sound.begin_run(audio::RaceMusic::Race, 2, true);
+    CHECK(sound.first_song().piece == 20 && !sound.now_playing().valid());
+    CHECK(played.size() == 1 && played[0].first == library->stream_file(start, 0));
+    for (int left = 240; left >= 0; --left) sound.count(left);
+    const float table = library->levels().level(int(audio::OutputMode::Stereo), sound::VolumeTable::Stream);
+    CHECK(sound.report().beeps == 3 && played.size() == 2 && played[1].first == library->stream_file(racing, 20) && near(played[1].second, table, 1e-6));
+    CHECK(sound.now_playing().piece == 20);
+    // A rolling start's: the chosen piece at once.
+    played.clear();
+    sound.begin_run(audio::RaceMusic::Race, -1, true);
+    CHECK(played.size() == 1 && played[0].first == library->stream_file(racing, 16) && sound.first_song().piece == 16);
+}
+
 // The afterfire by the program's rule: at the shift's end at full throttle, with the car's chance
 // (a certain one fires every time, none never), once per rise.
 TEST(sound_race_afterfire_rule) {
