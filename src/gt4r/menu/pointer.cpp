@@ -43,6 +43,8 @@ bool vertical_list(const LiveWidget& box) { return box.data.number("direction") 
 bool taking(Runtime& rt) {
     const script::Value mask = rt.vm().attribute(rt.context(), "event_mask");
     if (mask.is_number() && mask.as_float() == 0) return false;
+    const int phase = transition_phase(rt.vm().attribute(rt.context(), "transition"));
+    if (phase == 0 || phase == 1) return false; // (a cross transition has no cover: Runtime::page_hidden)
     return rt.fade_cover() <= 0 && rt.current_page() != nullptr;
 }
 

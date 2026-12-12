@@ -255,7 +255,9 @@ and layer players |level| × 2147483520 (0x392640, 0x398B70: in the EE's floats,
 step. A race uses all 46: in the saved states of Tsukuba's replay and of Route 5 at night none is free (25 / 21
 layer players' voices, 21 / 25 held notes).
 `SoundDriver` keeps these records itself and plays each on one of the shared mixer's voices (whose own stealing rule
-is then never used); `audio::level_priority` is the race's priority of a level. Tested: `sound_driver_voice_records`.
+is then never used); `audio::level_priority` is the race's priority of a level. Ours: the player may raise the 46 to as many
+as 256 (`[audio] voices`), the records and the mixer's voices together. Tested: `sound_driver_voice_records`,
+`sound_driver_voice_limit`.
 
 **The output's level.** A voice at side gain 0x3FFF plays its samples at full scale; the voices'
 sum is held to 16 bits; a stream plays its samples at its level. Measured: the menus' `cursor`
@@ -388,7 +390,9 @@ to `""` when omitted (`mRootWindow` ctor 0x232E00). The root window's own code (
 group plays on when it is the one playing, starts otherwise, `keep` leaves the music alone, and
 `""` stops sequenced music (advancing its group to the next piece, while leaving streams
 untouched — so opening `GetCarRoot` after buying a car stops the map music before `old_buy`
-plays, and returning to the map plays the next track). 49 of the US disc's 215 pages name one (`gt4tool sound <disc> pages`):
+plays, and returning to the map plays the next track). It does so after the page's `onInitialize` and
+just before it lets a waiting transition come in (0x24D328), so behind a transition the last page's
+music goes on until the new page shows (✔ recordings of the original's map and GT Auto). 49 of the US disc's 215 pages name one (`gt4tool sound <disc> pages`):
 
 | Group | Pages |
 |---|---|

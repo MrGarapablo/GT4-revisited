@@ -48,6 +48,7 @@ const char* gpu_value(Gpu g) {
 }
 
 const char* word(CarDetail d) { return gt3r::render::car_detail_word(d); }
+const char* word(DrawDistance d) { return d == DrawDistance::Unlimited ? "unlimited" : "original"; }
 } // namespace
 
 Video Video::load(const gt3r::IniDocument& c) {
@@ -59,10 +60,15 @@ Video Video::load(const gt3r::IniDocument& c) {
     v.fps_resolution = flag(c, "fps_resolution", v.fps_resolution);
     v.dynamic_resolution = flag(c, "dynamic_resolution", v.dynamic_resolution);
     v.texture_packs = flag(c, "texture_packs", v.texture_packs);
+    v.texture_compression = flag(c, "texture_compression", v.texture_compression);
     v.showroom_wheels = flag(c, "showroom_wheels", v.showroom_wheels);
-    if (const auto r = c.get(kSection, "reflections")) v.sharp_reflections = gt3r::to_lower(gt3r::trim(*r)) != "original";
     if (const auto t = c.get(kSection, "car_detail"))
         if (const auto d = gt3r::render::parse_car_detail(*t)) v.car_detail = *d;
+    v.generate_mod_lods = flag(c, "generate_mod_lods", v.generate_mod_lods);
+    if (const auto t = c.get(kSection, "draw_distance")) {
+        const std::string w = gt3r::to_lower(gt3r::trim(*t));
+        v.draw_distance = w == "unlimited" ? DrawDistance::Unlimited : DrawDistance::Original;
+    }
     {
         const std::string t = gt3r::to_lower(gt3r::trim(c.get(kSection, "stretch_images_to_16_9").value_or("auto")));
         v.stretch_16_9 = t == "on" ? Stretch::On : t == "off" ? Stretch::Off : Stretch::Automatic;
@@ -96,9 +102,11 @@ void Video::save(gt3r::IniDocument& c) const {
     on_off("fps_resolution", fps_resolution, was.fps_resolution);
     on_off("dynamic_resolution", dynamic_resolution, was.dynamic_resolution);
     on_off("texture_packs", texture_packs, was.texture_packs);
+    on_off("texture_compression", texture_compression, was.texture_compression);
     on_off("showroom_wheels", showroom_wheels, was.showroom_wheels);
-    if (sharp_reflections != was.sharp_reflections) c.set(kSection, "reflections", sharp_reflections ? "high" : "original");
     if (car_detail != was.car_detail) c.set(kSection, "car_detail", word(car_detail));
+    on_off("generate_mod_lods", generate_mod_lods, was.generate_mod_lods);
+    if (draw_distance != was.draw_distance) c.set(kSection, "draw_distance", word(draw_distance));
     if (stretch_16_9 != was.stretch_16_9)
         c.set(kSection, "stretch_images_to_16_9", stretch_16_9 == Stretch::On ? "on" : stretch_16_9 == Stretch::Off ? "off" : "auto");
     if (sharp_menu_models != was.sharp_menu_models) c.set(kSection, "menu_models", sharp_menu_models ? "screen" : "console");
@@ -118,12 +126,12 @@ void Video::save(gt3r::IniDocument& c) const {
 std::string describe(const Video& v) {
     const auto on = [](bool b) { return b ? "on" : "off"; };
     const char* stretch = v.stretch_16_9 == Stretch::On ? "on" : v.stretch_16_9 == Stretch::Off ? "off" : "auto";
-    char b[512];
+    char b[640];
     std::snprintf(b, sizeof b,
-                  "fullscreen %s, vsync %s, limit_60fps %s, msaa %d, anisotropy %d, render_scale %s, dynamic_resolution %s, menu_models %s, "
-                  "texture_packs %s, car_detail %s, reflections %s, showroom_wheels %s, aspect %s, stretch_images_to_16_9 %s, split_screen %s, gamma %s, gpu %s",
-                  on(v.fullscreen), on(v.vsync), on(v.limit_60fps), v.msaa, v.anisotropy, v.render_scale ? two_digits(*v.render_scale).c_str() : "auto",
-                  on(v.dynamic_resolution), v.sharp_menu_models ? "screen" : "console", on(v.texture_packs), word(v.car_detail), v.sharp_reflections ? "high" : "original", on(v.showroom_wheels),
+                  "fullscreen %s, vsync %s, limit_60fps %s, msaa %d, anisotropy %d, texture_compression %s, render_scale %s, dynamic_resolution %s, menu_models %s, "
+                  "texture_packs %s, car_detail %s, generate_mod_lods %s, draw_distance %s, showroom_wheels %s, aspect %s, stretch_images_to_16_9 %s, split_screen %s, gamma %s, gpu %s",
+                  on(v.fullscreen), on(v.vsync), on(v.limit_60fps), v.msaa, v.anisotropy, on(v.texture_compression), v.render_scale ? two_digits(*v.render_scale).c_str() : "auto",
+                  on(v.dynamic_resolution), v.sharp_menu_models ? "screen" : "console", on(v.texture_packs), word(v.car_detail), on(v.generate_mod_lods), word(v.draw_distance), on(v.showroom_wheels),
                   gt3r::platform::aspect_value(v.aspect), stretch, v.split_side_by_side ? "side_by_side" : "stacked", two_digits(v.gamma).c_str(), gpu_value(v.gpu));
     return b;
 }
