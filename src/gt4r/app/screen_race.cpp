@@ -4669,7 +4669,8 @@ public:
         // (✔ the original's championship race watched in the monitor at x3: its last lap, then FINISH on the live view).
         if (monitor_ && (race_->world().pit_stage(0) != 0 || race_->flow().player_finished())) monitor_.reset();
         if (mine && !race_->viewing()) {
-            const bool free_stick = !app.input().wheel_steering(0) && !input::console_layout(app.input(), 0) && !vr::head_looks(app); // (a headset's head looks round)
+            // (a headset's head looks round; the on-screen controls' look around on every layout)
+            const bool free_stick = (touch_look_ || (!app.input().wheel_steering(0) && !input::console_layout(app.input(), 0))) && !vr::head_looks(app);
             race_->set_look((player_input_.views & input::RaceInput::kLeftView) != 0, (player_input_.views & input::RaceInput::kRightView) != 0, free_stick ? player_input_.stick[2] : 0,
                             free_stick ? player_input_.stick[3] : 0);
         } else {
@@ -4748,6 +4749,9 @@ public:
         const bool mine = !race_->watched() && !race_->replaying();
         player_input_ = input::read_player(app.input(), 0, wheel_, !mine ? input::Mode::Watch : directions_taken ? input::Mode::DriveNoDirections : input::Mode::Drive);
         if (mine && app.touch_camera()) player_input_.views |= input::RaceInput::kPlayView; // (the on-screen CAM, on every layout)
+        if (mine && app.touch_look_back()) player_input_.views |= input::RaceInput::kBackView; // (and REAR)
+        touch_look_ = mine && app.touch_look();
+        if (touch_look_) player_input_.stick[2] = (*app.touch_look())[0], player_input_.stick[3] = (*app.touch_look())[1]; // (and the look around)
         if (mine && app.touch_action(gt3r::TouchAction::Ghost)) player_input_.special |= input::RaceInput::kGhost;
         if (mine && app.touch_action(gt3r::TouchAction::Line)) player_input_.special |= input::RaceInput::kBestLine;
         const std::pair<u32, u32> down{player_input_.views & ~last_views_, player_input_.menu & ~last_menu_};
@@ -7222,6 +7226,7 @@ private:
     HudState hud_state_;
     std::string error_;
     bool paused_ = false, look_back_ = false, from_menus_ = false;
+    bool touch_look_ = false; // a finger on the on-screen controls' open screen looks around (read_controls)
     bool attract_ = false; // a recorded race the title's time-out plays (RaceStart::attract)
     bool replay_paused_ = false; // a replay held still (Select)
     std::unique_ptr<RacePhotoPause> photo_; // the photo pause (Select in the Replay Theater and the photo drive)
