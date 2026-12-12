@@ -4117,7 +4117,9 @@ public:
                 if (sequence_ == "championship") menu::resumed_championship_field(*menus_, grid_q);
                 draw_grid(app, setup_, grid_q);
                 if (!chosen->grid_slots.empty() && chosen->grid_slots.size() == setup_.opponents.size() + 1) setup_.grid_slots = chosen->grid_slots;
-                else if (sequence_ == "championship" && menus_->game().series.races_run >= 1) {
+                // A kept championship taken up again lines up by its entrants' cars (0x119008: 0x3EE9F8 when the kept flag is set, also
+                // when it was left before its first race); a new one in its drawn order.
+                else if (sequence_ == "championship" && menu::championship_kept(menus_->game())) {
                     std::vector<std::pair<std::string, std::optional<sim::Equipment>>> entries{{setup_.car, setup_.player_equipment}};
                     for (size_t i = 0; i < setup_.opponents.size(); ++i)
                         entries.emplace_back(setup_.opponents[i], i < setup_.opponent_equipment.size() ? setup_.opponent_equipment[i] : std::nullopt);
@@ -4309,6 +4311,13 @@ public:
         // configuration script's, run by menus booted for it).
         if (!setup_.playlist) setup_.playlist = new_game_playlist(app);
         if (setup_.scripted) start(app);
+        // A new championship's field kept in its series from its start (menu::record_championship_field), so that leaving it
+        // before its first race keeps the same opponents.
+        if (menus_ && sequence_ == "championship" && race_) {
+            std::vector<std::pair<std::string, int>> field;
+            for (size_t i = 0; i < race_->car_count(); ++i) field.emplace_back(race_->entry(i).label, int(race_->entry(i).paint));
+            menu::record_championship_field(*menus_, field);
+        }
         if (saved && race_) race_->play_saved(std::move(*saved));
         if (setup_.demo_run && race_) race_->play_demo(*setup_.demo_run, setup_.demo_skip), demo_ = true;
         if (setup_.save_replay && race_ && race_->has_run()) save_replay(app);

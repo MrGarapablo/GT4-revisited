@@ -258,10 +258,22 @@ std::vector<int> championship_grid_places(Runtime& rt, const std::vector<std::pa
     return championship_grid_places(kg, ps);
 }
 
+bool championship_kept(const GameState& s) { return s.suspended && !s.series.label.empty() && s.series.label == s.suspended_racecode; }
+
+void record_championship_field(Runtime& rt, const std::vector<std::pair<std::string, int>>& cars) {
+    const std::shared_ptr<GameNatives> n = natives_of(rt);
+    GameState& s = rt.game();
+    if (!n || s.series.label.empty() || !s.series.entrants.empty()) return;
+    for (size_t k = 0; k < cars.size() && k < 6; ++k) {
+        s.series.entrants.push_back({n->db().code(kCarTable, cars[k].first), s32(cars[k].second), 0});
+    }
+}
+
 bool resumed_championship_field(Runtime& rt, RaceRequest& q) {
     const std::shared_ptr<GameNatives> n = natives_of(rt);
     const GameState& s = rt.game();
-    if (!n || q.sequence != "championship" || s.series.races_run < 1 || q.overwrite_enemy_num > 0 || s.series.entrants.size() < 2) return false;
+    // (0x1197B8: the kept flag, game+0x38C20, whatever the races run; 0x119AE8 the six entrants from the record)
+    if (!n || q.sequence != "championship" || !championship_kept(s) || q.overwrite_enemy_num > 0 || s.series.entrants.size() < 2) return false;
     Database& d = n->db();
     std::vector<std::pair<std::string, int>> pool;
     for (const std::string& label : db::race_labels(q.race, rt.region()))

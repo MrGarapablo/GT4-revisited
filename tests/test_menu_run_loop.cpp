@@ -8,6 +8,7 @@
 
 #include "gt4r/menu/game_internal.h"
 #include "gt4r/menu/race_natives.h"
+#include "gt4r/save/game_data.h"
 #include "gt4r/sim/ai/grid.h"
 
 #include <cstdio>
@@ -497,6 +498,133 @@ TEST(disc_gt_mode_loop_championship_left) {
             CHECK(field.entries[k] == n->db().label(g.series.entrants[k].code));
     }
     print_stubs(f);
+    CHECK(f.clean());
+}
+
+namespace {
+
+// The course of a race of the Mazda Roadster cup ("jp_mazda_roadster_05NN"): its RACE row's first code.
+std::string roadster_course(Flow& f, int race) {
+    const std::shared_ptr<menu::GameNatives> n = menu::natives_of(*f.rt);
+    const ByteSpan row = n ? n->db().row("RACE", "jp_mazda_roadster_050" + std::to_string(race)) : ByteSpan();
+    return row.size() >= 8 ? n->db().label(u64(row[0] | row[1] << 8 | row[2] << 16 | u32(row[3]) << 24) | u64(34) << 32) : std::string();
+}
+
+// The Mazda Roadster cup started from its event page; the sequence's start names the series (start_quick_work).
+Sequence start_roadster_cup(Flow& f) {
+    menu::GameState& g = f.rt->game();
+    menu::RaceRequest request = g.race;
+    request.sequence = "championship", request.race = "jp_mazda_roadster_0500", request.car = g.garage[0].car, request.garage_slot = 0;
+    g.major_menu_project = "gtmode", g.major_menu_page = "", g.race.race = request.race;
+    script::Vm& vm = f.rt->vm();
+    vm.call(vm.attribute(vm.lookup("game"), "saveMenuStack"), {});
+    g.next_sequence = "championship", g.sequence_asked = true;
+    f.rt->finish();
+    return Sequence(f, request);
+}
+
+// The game saved and loaded again (leaving for GT4R's own menu and coming back: menu::autosave, then the save read anew).
+void save_and_load(Flow& f) {
+    const std::shared_ptr<menu::GameNatives> n = menu::natives_of(*f.rt);
+    if (!n) return;
+    const save::Codes codes = n->codes();
+    const Bytes payload = save::write_game(f.rt->game(), codes);
+    menu::GameState loaded;
+    CHECK(save::read_game(payload, loaded, codes));
+    menu::GameState& g = f.rt->game();
+    g.suspended = loaded.suspended, g.suspended_racecode = loaded.suspended_racecode, g.suspended_session = loaded.suspended_session;
+    g.series = loaded.series;
+}
+
+// The kept championship taken up again from the map (the Beginner Hall's "go on with it?", yes): the sequence's request.
+std::optional<menu::RaceRequest> take_up_roadster_cup(Flow& f) {
+    f.map_focus("BeginnerHall");
+    f.press({menu::Key::Accept});
+    CHECK(f.page() == "ConfirmDialog");
+    f.press({menu::Key::Accept});
+    for (int i = 0; i < 4 && !f.rt->finished() && f.page() == "ConfirmDialog" && f.focus() != "Yes"; ++i) f.press({menu::Key::Right});
+    f.press({menu::Key::Accept});
+    return f.rt->race_request();
+}
+
+} // namespace
+
+// A championship left with Exit before its first race (0x119618: no race run, kept) is kept with the field drawn at its start
+// (0x3EF0E8, then 0x119BD8 writes the record whatever the races run), saved, and taken up again with the same six entrants
+// (0x1197B8 -> 0x119AE8) on its first race's course.
+TEST(disc_gt_mode_loop_championship_left_before_its_first_race) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    Flow f(*disc);
+    CHECK(f.gt_mode_with_a_car());
+    if (f.page() != "TopRoot") return;
+    menu::GameState& g = f.rt->game();
+    Sequence q = start_roadster_cup(f);
+    CHECK(g.series.label == "jp_mazda_roadster_0500" && g.series.races_run == 0 && g.series.race_count == 5 && g.series.entrants.empty());
+    // The field the race draws at the sequence's start (the race screen's, RaceScreen: entry 0 the player's car).
+    const std::vector<std::pair<std::string, int>> field = {{q.request.car, 0},           {"accord_euror_00", 3}, {"civic_sir2_92", 1},
+                                                            {"focus_rs_02", 0},           {"amuse_s2000_gt1_04", 2}, {"ac_427_sc_66", 5}};
+    menu::record_championship_field(*f.rt, field);
+    CHECK(g.series.entrants.size() == 6);
+    // Drawn again (a kept series' own field) it is not replaced.
+    menu::record_championship_field(*f.rt, {{q.request.car, 0}, {"falcon_xr8_race_00", 0}});
+    CHECK(g.series.entrants.size() == 6);
+    // A new championship is not a kept one: no field taken from the series for it.
+    menu::RaceRequest fresh = q.request;
+    CHECK(!menu::championship_kept(g) && !menu::resumed_championship_field(*f.rt, fresh));
+    // Exit before any race: kept, 0 races run.
+    g.suspend_series(true);
+    CHECK(q.leave() && g.suspended == 1 && g.suspended_racecode == "jp_mazda_roadster_0500" && g.suspended_session == 0);
+    save_and_load(f);
+    CHECK(g.suspended == 1 && g.series.races_run == 0 && g.series.race_count == 5 && g.series.entrants.size() == 6);
+    const std::optional<menu::RaceRequest> again = take_up_roadster_cup(f);
+    CHECK(again && again->sequence == "championship" && again->race == "jp_mazda_roadster_0500" && g.series.races_run == 0);
+    CHECK(again && again->course == roadster_course(f, 1));
+    CHECK(menu::championship_kept(g));
+    if (!again) return;
+    menu::RaceRequest resumed = *again;
+    CHECK(menu::resumed_championship_field(*f.rt, resumed) && resumed.overwrite_enemy_num == 5 && resumed.entries.size() == 6);
+    for (size_t k = 1; k < resumed.entries.size() && k < field.size(); ++k) {
+        CHECK(resumed.entries[k] == field[k].first && resumed.entry_paints[k] == field[k].second);
+        std::printf("  entrant %zu: %s paint %d\n", k, resumed.entries[k].c_str(), resumed.entry_paints[k]);
+    }
+    CHECK(f.clean());
+}
+
+// A championship left after three of its races (#502): saved, loaded again, and taken up again on its fourth race's course
+// (0x3EF388: the session's code the series' label with races run + 1 for its last two digits; each race's RACE row names its
+// course, so the order is the event's own), the points as they were.
+TEST(disc_gt_mode_loop_championship_course_order_after_resuming) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    Flow f(*disc);
+    CHECK(f.gt_mode_with_a_car());
+    if (f.page() != "TopRoot") return;
+    menu::GameState& g = f.rt->game();
+    Sequence q = start_roadster_cup(f);
+    for (int k = 1; k <= 3; ++k) {
+        q.request.race = "jp_mazda_roadster_050" + std::to_string(k), q.request.course = roadster_course(f, k);
+        q.fill();
+        menu::RaceResult r = q.result(0);
+        r.kind = menu::RaceResult::Kind::Championship, r.series = "jp_mazda_roadster_0500";
+        q.ran(r);
+    }
+    CHECK(g.series.races_run == 3 && g.series.entrants.size() == 6);
+    const std::vector<menu::GameState::Series::Entrant> standings = g.series.entrants;
+    g.suspend_series(true);
+    CHECK(q.leave() && g.suspended_session == 3);
+    save_and_load(f);
+    // The game's request still naming the series' first course, as the event's page leaves it: the session's own row decides.
+    g.race.course = roadster_course(f, 1);
+    for (int k = 1; k <= 5; ++k) std::printf("  race %d: %s\n", k, roadster_course(f, k).c_str());
+    const std::optional<menu::RaceRequest> again = take_up_roadster_cup(f);
+    CHECK(again && again->sequence == "championship" && g.series.races_run == 3);
+    CHECK(again && !roadster_course(f, 4).empty() && again->course == roadster_course(f, 4));
+    if (again) std::printf("  taken up again: race 4 on %s\n", again->course.c_str());
+    CHECK(g.series.entrants.size() == standings.size());
+    for (size_t k = 0; k < standings.size() && k < g.series.entrants.size(); ++k) CHECK(g.series.entrants[k].points == standings[k].points);
     CHECK(f.clean());
 }
 
